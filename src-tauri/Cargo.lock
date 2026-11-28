@@ -6042,7 +6042,3 @@ dependencies = [
  "syn 3.0.9",
  "winnow 1.0.3",
 ]
-
-[[patch.unused]]
-name = "sqlx-sqlite"
-version = "0.9.0"
