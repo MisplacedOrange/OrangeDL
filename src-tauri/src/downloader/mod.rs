@@ -9,7 +9,6 @@ use crate::models::{
     AppSettings, ChecksumResult, Download, DownloadStatus, PreflightResult, StartDownloadRequest,
     StartVideoDownloadRequest, UpdateCheckResult, UpdateDownloadOptionsRequest,
 };
-use dashmap::DashMap;
 use futures_util::StreamExt;
 use reqwest::header::HeaderMap;
 use reqwest::header::{
@@ -19,10 +18,11 @@ use reqwest::header::{
 use reqwest::{Client, StatusCode};
 use sha2::{Digest, Sha256};
 use sqlx::SqlitePool;
+use std::collections::HashMap;
 use std::net::{IpAddr, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
 use tokio::fs::OpenOptions;
@@ -177,14 +177,14 @@ struct RunningDownload {
 /// intentionally off. Without this, a panicking download task would leave a
 /// stale entry that permanently blocks resume and consumes a concurrency slot.
 struct TaskCleanup {
-    tasks: Arc<DashMap<String, RunningDownload>>,
+    tasks: Arc<RwLock<HashMap<String, RunningDownload>>>,
     id: String,
     notify: Arc<Notify>,
 }
 
 impl Drop for TaskCleanup {
     fn drop(&mut self) {
-        self.tasks.remove(&self.id);
+        self.tasks.write().unwrap().remove(&self.id);
         self.notify.notify_one();
     }
 }
@@ -199,7 +199,7 @@ pub struct DownloadManager {
     app: AppHandle,
     pool: SqlitePool,
     client: Client,
-    tasks: Arc<DashMap<String, RunningDownload>>,
+    tasks: Arc<RwLock<HashMap<String, RunningDownload>>>,
     progress_tx: ProgressSender,
     notify: Arc<Notify>,
 }
@@ -307,7 +307,7 @@ impl DownloadManager {
             app,
             pool,
             client,
-            tasks: Arc::new(DashMap::new()),
+            tasks: Arc::new(RwLock::new(HashMap::new())),
             progress_tx,
             notify: Arc::new(Notify::new()),
         }
@@ -322,7 +322,15 @@ impl DownloadManager {
     }
 
     pub fn active_count(&self) -> usize {
-        self.tasks.len()
+        self.tasks.read().unwrap().len()
+    }
+
+    fn running_control(&self, id: &str) -> Option<(CancellationToken, Arc<AtomicU8>)> {
+        self.tasks
+            .read()
+            .unwrap()
+            .get(id)
+            .map(|running| (running.token.clone(), Arc::clone(&running.intent)))
     }
 
     pub async fn initialize(&self) -> Result<()> {
@@ -452,9 +460,9 @@ impl DownloadManager {
             return Err(DownloadError::InvalidState(download.status));
         }
 
-        if let Some(running) = self.tasks.get(id) {
-            running.intent.store(INTENT_PAUSE, Ordering::SeqCst);
-            running.token.cancel();
+        if let Some((token, intent)) = self.running_control(id) {
+            intent.store(INTENT_PAUSE, Ordering::SeqCst);
+            token.cancel();
         }
 
         let updated = database::set_status(&self.pool, id, DownloadStatus::Paused, None)
@@ -465,7 +473,7 @@ impl DownloadManager {
     }
 
     pub async fn resume_download(&self, id: &str) -> Result<Download> {
-        if self.tasks.contains_key(id) {
+        if self.tasks.read().unwrap().contains_key(id) {
             return Err(DownloadError::AlreadyRunning);
         }
 
@@ -493,9 +501,9 @@ impl DownloadManager {
             .await?
             .ok_or(DownloadError::NotFound)?;
 
-        if let Some(running) = self.tasks.get(id) {
-            running.intent.store(INTENT_CANCEL, Ordering::SeqCst);
-            running.token.cancel();
+        if let Some((token, intent)) = self.running_control(id) {
+            intent.store(INTENT_CANCEL, Ordering::SeqCst);
+            token.cancel();
         } else {
             remove_partial_files(Path::new(&download.temp_path)).await;
         }
@@ -512,7 +520,7 @@ impl DownloadManager {
             .await?
             .ok_or(DownloadError::NotFound)?;
 
-        if self.tasks.contains_key(id) {
+        if self.tasks.read().unwrap().contains_key(id) {
             return Err(DownloadError::InvalidState(download.status));
         }
 
@@ -532,9 +540,9 @@ impl DownloadManager {
     }
 
     pub async fn pause_all_downloads(&self) -> Result<Vec<String>> {
-        for entry in self.tasks.iter() {
-            entry.value().intent.store(INTENT_PAUSE, Ordering::SeqCst);
-            entry.value().token.cancel();
+        for running in self.tasks.read().unwrap().values() {
+            running.intent.store(INTENT_PAUSE, Ordering::SeqCst);
+            running.token.cancel();
         }
 
         let ids = database::set_all_downloading_and_queued_to_paused(&self.pool).await?;
@@ -786,9 +794,9 @@ impl DownloadManager {
     }
 
     pub async fn graceful_shutdown(&self) {
-        for entry in self.tasks.iter() {
-            entry.value().intent.store(INTENT_PAUSE, Ordering::SeqCst);
-            entry.value().token.cancel();
+        for running in self.tasks.read().unwrap().values() {
+            running.intent.store(INTENT_PAUSE, Ordering::SeqCst);
+            running.token.cancel();
         }
         let _ = database::set_all_downloading_and_queued_to_paused(&self.pool).await;
         tokio::time::sleep(Duration::from_millis(500)).await;
@@ -840,14 +848,14 @@ impl DownloadManager {
     }
 
     pub fn spawn_queued_download(&self, id: String) {
-        if self.tasks.contains_key(&id) {
+        if self.tasks.read().unwrap().contains_key(&id) {
             return;
         }
 
         let token = CancellationToken::new();
         let intent = Arc::new(AtomicU8::new(INTENT_NONE));
 
-        self.tasks.insert(
+        self.tasks.write().unwrap().insert(
             id.clone(),
             RunningDownload {
                 token: token.clone(),
