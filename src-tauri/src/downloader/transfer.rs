@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 use tokio::fs::OpenOptions;
-use tokio::io::{AsyncSeekExt, AsyncWriteExt, BufWriter};
+use tokio::io::{AsyncSeekExt, AsyncWriteExt};
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 use url::Url;
@@ -418,7 +418,7 @@ async fn download_chunk(shared: Arc<WorkerShared>, index: usize) -> Result<bool>
         .write(true)
         .open(&shared.temp_path)
         .await?;
-    let mut file = BufWriter::with_capacity(WRITE_BUFFER_SIZE, file);
+    let mut file = file;
     file.seek(std::io::SeekFrom::Start(start)).await?;
 
     let mut stream = response.bytes_stream();
@@ -561,7 +561,7 @@ pub(super) mod tests {
 
     use std::sync::atomic::AtomicU8;
     use std::time::Duration;
-    use tokio::io::AsyncReadExt;
+    use tokio::io::{AsyncReadExt, BufWriter};
     use tokio::net::TcpListener;
 
     fn test_control() -> DownloadControl {

@@ -1286,8 +1286,8 @@ impl DownloadManager {
             .unwrap_or(0);
         let use_segmented = accepts_byte_ranges
             && total_bytes.is_some()
-            && (segmented_state_exists
-                || (identity_encoded && remaining_bytes >= transfer::SEGMENTED_MIN_SIZE));
+            && identity_encoded
+            && (segmented_state_exists || remaining_bytes >= transfer::SEGMENTED_MIN_SIZE);
 
         if use_segmented {
             let total = total_bytes.expect("segmented downloads require a known total");
