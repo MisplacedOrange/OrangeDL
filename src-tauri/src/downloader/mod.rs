@@ -2361,7 +2361,7 @@ mod tests {
     async fn benchmark_single_vs_segmented_download_once() {
         for (label, size, write_delay, request_latency) in [
             (
-                "single",
+                "segmented-1mib",
                 1024 * 1024_usize,
                 Duration::from_millis(10),
                 Duration::ZERO,
