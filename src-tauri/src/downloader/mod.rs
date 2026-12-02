@@ -1530,7 +1530,7 @@ async fn throttle_if_needed(
 async fn compute_sha256(path: &Path) -> Result<String> {
     let mut file = tokio::fs::File::open(path).await?;
     let mut hasher = Sha256::new();
-    let mut buffer = vec![0_u8; 1024 * 1024];
+    let mut buffer = vec![0_u8; 64 * 1024];
 
     loop {
         let read = file.read(&mut buffer).await?;
@@ -2077,6 +2077,34 @@ fn download_redirect_policy() -> reqwest::redirect::Policy {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    #[ignore = "manual empirical benchmark; run with --ignored --nocapture"]
+    async fn benchmark_streaming_sha256() {
+        let path = std::env::temp_dir().join(format!(
+            "orangedl-sha256-bench-{}.bin",
+            uuid::Uuid::new_v4()
+        ));
+        let block = vec![0x5a_u8; 1024 * 1024];
+        {
+            let mut file = std::fs::File::create(&path).unwrap();
+            for _ in 0..128 {
+                std::io::Write::write_all(&mut file, &block).unwrap();
+            }
+        }
+
+        let started = Instant::now();
+        let hash = compute_sha256(&path).await.unwrap();
+        let elapsed = started.elapsed();
+        assert_eq!(hash.len(), 64);
+        println!(
+            "sha256 128 MiB: {:.3}s, {:.1} MiB/s",
+            elapsed.as_secs_f64(),
+            128.0 / elapsed.as_secs_f64()
+        );
+
+        let _ = tokio::fs::remove_file(path).await;
+    }
 
     // --- sanitize_file_name ---
 
