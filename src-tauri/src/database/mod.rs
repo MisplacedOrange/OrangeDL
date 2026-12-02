@@ -780,48 +780,32 @@ pub async fn cleanup_history(
         let cutoff = chrono::Utc::now() - chrono::Duration::days(i64::from(days));
         let cutoff = cutoff.to_rfc3339();
         let ids: Vec<String> = sqlx::query_scalar(
-            "SELECT id FROM downloads WHERE status IN ('completed', 'failed', 'cancelled') AND updated_at < ?",
+            "DELETE FROM downloads WHERE status IN ('completed', 'failed', 'cancelled') AND updated_at < ? RETURNING id",
         )
-        .bind(&cutoff)
+        .bind(cutoff)
         .fetch_all(pool)
         .await?;
-
-        if !ids.is_empty() {
-            sqlx::query(
-                "DELETE FROM downloads WHERE status IN ('completed', 'failed', 'cancelled') AND updated_at < ?",
-            )
-            .bind(cutoff)
-            .execute(pool)
-            .await?;
-            removed.extend(ids);
-        }
+        removed.extend(ids);
     }
 
     if let Some(limit) = max_rows.filter(|value| *value > 0) {
         let ids: Vec<String> = sqlx::query_scalar(
             r#"
-            SELECT id
-            FROM downloads
-            WHERE status IN ('completed', 'failed', 'cancelled')
-            ORDER BY updated_at DESC
-            LIMIT -1 OFFSET ?
+            DELETE FROM downloads
+            WHERE id IN (
+                SELECT id
+                FROM downloads
+                WHERE status IN ('completed', 'failed', 'cancelled')
+                ORDER BY updated_at DESC
+                LIMIT -1 OFFSET ?
+            )
+            RETURNING id
             "#,
         )
         .bind(limit as i64)
         .fetch_all(pool)
         .await?;
-
-        if !ids.is_empty() {
-            let mut query =
-                sqlx::QueryBuilder::<sqlx::Sqlite>::new("DELETE FROM downloads WHERE id IN (");
-            let mut separated = query.separated(", ");
-            for id in &ids {
-                separated.push_bind(id);
-            }
-            separated.push_unseparated(")");
-            query.build().execute(pool).await?;
-            removed.extend(ids);
-        }
+        removed.extend(ids);
     }
 
     removed.sort();
