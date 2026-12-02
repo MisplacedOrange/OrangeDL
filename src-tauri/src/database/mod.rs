@@ -98,52 +98,58 @@ pub async fn migrate(pool: &SqlitePool) -> Result<()> {
     .execute(pool)
     .await?;
 
-    // v2: add executor columns
-    let executor_columns = [
-        "ALTER TABLE downloads ADD COLUMN queued_at TEXT",
-        "ALTER TABLE downloads ADD COLUMN started_at TEXT",
-        "ALTER TABLE downloads ADD COLUMN completed_at TEXT",
-        "ALTER TABLE downloads ADD COLUMN retry_count INTEGER NOT NULL DEFAULT 0",
-        "ALTER TABLE downloads ADD COLUMN max_retries INTEGER NOT NULL DEFAULT 3",
-        "ALTER TABLE downloads ADD COLUMN next_retry_at TEXT",
-        "ALTER TABLE downloads ADD COLUMN last_error_kind TEXT",
-        "ALTER TABLE downloads ADD COLUMN source_host TEXT",
-        "ALTER TABLE downloads ADD COLUMN etag TEXT",
-        "ALTER TABLE downloads ADD COLUMN last_modified TEXT",
-        "ALTER TABLE downloads ADD COLUMN checksum_sha256 TEXT",
-    ];
+    let applied_version =
+        sqlx::query_scalar::<_, i64>("SELECT COALESCE(MAX(version), 0) FROM schema_migrations")
+            .fetch_one(pool)
+            .await?;
 
-    for sql in &executor_columns {
-        add_column_if_missing(pool, sql).await?;
+    if applied_version < 2 {
+        // v2: add executor columns
+        let executor_columns = [
+            "ALTER TABLE downloads ADD COLUMN queued_at TEXT",
+            "ALTER TABLE downloads ADD COLUMN started_at TEXT",
+            "ALTER TABLE downloads ADD COLUMN completed_at TEXT",
+            "ALTER TABLE downloads ADD COLUMN retry_count INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE downloads ADD COLUMN max_retries INTEGER NOT NULL DEFAULT 3",
+            "ALTER TABLE downloads ADD COLUMN next_retry_at TEXT",
+            "ALTER TABLE downloads ADD COLUMN last_error_kind TEXT",
+            "ALTER TABLE downloads ADD COLUMN source_host TEXT",
+            "ALTER TABLE downloads ADD COLUMN etag TEXT",
+            "ALTER TABLE downloads ADD COLUMN last_modified TEXT",
+            "ALTER TABLE downloads ADD COLUMN checksum_sha256 TEXT",
+        ];
+
+        for sql in &executor_columns {
+            add_column_if_missing(pool, sql).await?;
+        }
+
+        sqlx::query(
+            "CREATE INDEX IF NOT EXISTS idx_downloads_queue ON downloads(status, created_at ASC)",
+        )
+        .execute(pool)
+        .await?;
+
+        sqlx::query(
+            "CREATE INDEX IF NOT EXISTS idx_downloads_retry ON downloads(next_retry_at) WHERE next_retry_at IS NOT NULL",
+        )
+        .execute(pool)
+        .await?;
+
+        sqlx::query("INSERT INTO schema_migrations (version, applied_at) VALUES (2, ?)")
+            .bind(now())
+            .execute(pool)
+            .await?;
     }
 
-    sqlx::query(
-        "CREATE INDEX IF NOT EXISTS idx_downloads_queue ON downloads(status, created_at ASC)",
-    )
-    .execute(pool)
-    .await?;
+    if applied_version < 3 {
+        // v3: media/video download support
+        add_column_if_missing(pool, "ALTER TABLE downloads ADD COLUMN media_format TEXT").await?;
 
-    sqlx::query(
-        "CREATE INDEX IF NOT EXISTS idx_downloads_retry ON downloads(next_retry_at) WHERE next_retry_at IS NOT NULL",
-    )
-    .execute(pool)
-    .await?;
-
-    // Record schema version 2 as applied (idempotent).
-    let _ =
-        sqlx::query("INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (2, ?)")
+        sqlx::query("INSERT INTO schema_migrations (version, applied_at) VALUES (3, ?)")
             .bind(now())
             .execute(pool)
-            .await;
-
-    // v3: media/video download support
-    add_column_if_missing(pool, "ALTER TABLE downloads ADD COLUMN media_format TEXT").await?;
-
-    let _ =
-        sqlx::query("INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (3, ?)")
-            .bind(now())
-            .execute(pool)
-            .await;
+            .await?;
+    }
 
     Ok(())
 }
@@ -974,6 +980,22 @@ mod tests {
             .expect("in-memory SQLite");
         migrate(&pool).await.expect("migration");
         pool
+    }
+
+    #[tokio::test]
+    #[ignore = "manual empirical benchmark; run with --ignored --nocapture"]
+    async fn benchmark_repeated_migration() {
+        let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+        migrate(&pool).await.unwrap();
+
+        let started = std::time::Instant::now();
+        for _ in 0..100 {
+            migrate(&pool).await.unwrap();
+        }
+        println!(
+            "repeated migration: {:.3} ms/run",
+            started.elapsed().as_secs_f64() * 10.0
+        );
     }
 
     #[tokio::test]
