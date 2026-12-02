@@ -18,10 +18,10 @@ use url::Url;
 pub(super) const SEGMENTED_MIN_SIZE: u64 = 1024 * 1024;
 pub(super) const WRITE_BUFFER_SIZE: usize = 32 * 1024;
 
-const SEGMENT_CONNECTIONS: usize = 16;
+const SEGMENT_CONNECTIONS: usize = 32;
 const MIN_CHUNK_SIZE: u64 = 512 * 1024;
 const MAX_CHUNK_SIZE: u64 = 8 * 1024 * 1024;
-const CHUNKS_PER_CONNECTION: u64 = 2;
+const TARGET_CHUNK_COUNT: u64 = 32;
 const STATE_PERSIST_INTERVAL: usize = 4;
 const STATE_MAGIC: &[u8; 8] = b"ODLSEG01";
 const STATE_HEADER_LEN: usize = 8 + 8 + 8 + 4;
@@ -41,9 +41,8 @@ struct SegmentLayout {
 
 impl SegmentLayout {
     fn new(total_bytes: u64) -> Self {
-        let target_chunks = (SEGMENT_CONNECTIONS * CHUNKS_PER_CONNECTION as usize) as u64;
         let unaligned = total_bytes
-            .div_ceil(target_chunks)
+            .div_ceil(TARGET_CHUNK_COUNT)
             .clamp(MIN_CHUNK_SIZE, MAX_CHUNK_SIZE);
         let chunk_size = unaligned.div_ceil(256 * 1024) * (256 * 1024);
         let chunk_count = total_bytes.div_ceil(chunk_size) as usize;
