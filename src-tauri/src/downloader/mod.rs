@@ -1340,6 +1340,7 @@ impl DownloadManager {
             let mut last_emit_bytes = transfer_progress.load(Ordering::Relaxed);
             let mut last_limit_refresh = Instant::now();
             let mut progress_error = None;
+            let mut suppress_zero_progress = false;
 
             let transfer_result = loop {
                 tokio::select! {
@@ -1362,21 +1363,25 @@ impl DownloadManager {
                         let current_bytes = transfer_progress.load(Ordering::Relaxed);
                         let elapsed = last_emit.elapsed();
                         let bytes_delta = current_bytes.saturating_sub(last_emit_bytes);
-                        let speed_bps = bytes_delta as f64 / elapsed.as_secs_f64().max(0.001);
-                        if let Err(error) = publish_progress(
-                            pool,
-                            id,
-                            current_bytes,
-                            total_bytes,
-                            speed_bps,
-                            progress_tx,
-                        )
-                        .await
-                        {
-                            if progress_error.is_none() {
-                                progress_error = Some(error);
+                        let should_emit = bytes_delta > 0 || !suppress_zero_progress;
+                        if should_emit {
+                            let speed_bps = bytes_delta as f64 / elapsed.as_secs_f64().max(0.001);
+                            if let Err(error) = publish_progress(
+                                pool,
+                                id,
+                                current_bytes,
+                                total_bytes,
+                                speed_bps,
+                                progress_tx,
+                            )
+                            .await
+                            {
+                                if progress_error.is_none() {
+                                    progress_error = Some(error);
+                                }
                             }
                         }
+                        suppress_zero_progress = bytes_delta == 0;
                         last_emit = Instant::now();
                         last_emit_bytes = current_bytes;
                     }
@@ -1426,6 +1431,7 @@ impl DownloadManager {
         let session_start_bytes = downloaded_bytes;
         let mut effective_limit_bps = effective_speed_limit(pool, download.speed_limit_bps).await?;
         let mut last_limit_refresh = Instant::now();
+        let mut suppress_zero_progress = false;
 
         loop {
             let chunk = tokio::select! {
@@ -1480,16 +1486,20 @@ impl DownloadManager {
             let elapsed = last_emit.elapsed();
             if elapsed >= Duration::from_millis(PROGRESS_INTERVAL_MS) {
                 let bytes_delta = downloaded_bytes.saturating_sub(last_emit_bytes);
-                let speed_bps = bytes_delta as f64 / elapsed.as_secs_f64().max(0.001);
-                publish_progress(
-                    pool,
-                    id,
-                    downloaded_bytes,
-                    total_bytes,
-                    speed_bps,
-                    progress_tx,
-                )
-                .await?;
+                let should_emit = bytes_delta > 0 || !suppress_zero_progress;
+                if should_emit {
+                    let speed_bps = bytes_delta as f64 / elapsed.as_secs_f64().max(0.001);
+                    publish_progress(
+                        pool,
+                        id,
+                        downloaded_bytes,
+                        total_bytes,
+                        speed_bps,
+                        progress_tx,
+                    )
+                    .await?;
+                }
+                suppress_zero_progress = bytes_delta == 0;
                 last_emit = Instant::now();
                 last_emit_bytes = downloaded_bytes;
             }
