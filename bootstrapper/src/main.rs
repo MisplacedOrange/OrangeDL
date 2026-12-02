@@ -8,12 +8,20 @@ use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{self, Command};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
 use std::time::{Duration, Instant};
 
 const DEFAULT_REPO: &str = "MisplacedOrange/OrangeDL";
 const USER_AGENT: &str = concat!("orangedl-bootstrap/", env!("CARGO_PKG_VERSION"));
 const MAX_REDIRECTS: usize = 10;
 const MAX_DOWNLOAD_RETRIES: usize = 3;
+const SEGMENT_THREADS: usize = 16;
+const SEGMENTED_MIN_SIZE: u64 = 2 * 1024 * 1024;
+const MIN_SEGMENT_CHUNK_SIZE: u64 = 1024 * 1024;
+const MAX_SEGMENT_CHUNK_SIZE: u64 = 8 * 1024 * 1024;
+const SEGMENT_CHUNKS_PER_THREAD: u64 = 4;
 
 #[derive(Debug)]
 struct Options {
@@ -367,7 +375,7 @@ fn verify_sha256(path: &Path, expected_hex: &str) -> Result<()> {
     })?;
 
     let mut hasher = Sha256::new();
-    let mut buffer = [0_u8; 64 * 1024];
+    let mut buffer = [0_u8; 32 * 1024];
 
     loop {
         let bytes_read = file
@@ -434,6 +442,20 @@ fn download_with_retries(
 fn download_asset(client: &Client, asset: &ReleaseAsset, destination: &Path) -> Result<()> {
     validate_download_url(&asset.browser_download_url)?;
 
+    if asset.size != 0 && asset.size < SEGMENTED_MIN_SIZE {
+        return download_single(client, asset, destination);
+    }
+
+    if let Some((total_bytes, ranged_url)) = probe_segmented(client, asset)? {
+        if total_bytes >= SEGMENTED_MIN_SIZE {
+            return download_segmented(client, &ranged_url, destination, total_bytes);
+        }
+    }
+
+    download_single(client, asset, destination)
+}
+
+fn download_single(client: &Client, asset: &ReleaseAsset, destination: &Path) -> Result<()> {
     if let Some(parent) = destination.parent() {
         fs::create_dir_all(parent)
             .with_context(|| format!("failed to create directory {}", parent.display()))?;
@@ -458,7 +480,7 @@ fn download_asset(client: &Client, asset: &ReleaseAsset, destination: &Path) -> 
     let mut file = File::create(&partial_destination)
         .with_context(|| format!("failed to create {}", partial_destination.display()))?;
 
-    let mut buffer = [0_u8; 64 * 1024];
+    let mut buffer = [0_u8; 32 * 1024];
     let mut downloaded = 0_u64;
     let mut last_report = Instant::now();
 
@@ -497,18 +519,280 @@ fn download_asset(client: &Client, asset: &ReleaseAsset, destination: &Path) -> 
         }
     }
 
+    finalize_partial_file(&partial_destination, destination)
+}
+
+fn finalize_partial_file(partial_destination: &Path, destination: &Path) -> Result<()> {
     if destination.exists() {
         fs::remove_file(destination)
             .with_context(|| format!("failed to replace existing {}", destination.display()))?;
     }
-    fs::rename(&partial_destination, destination).with_context(|| {
+    fs::rename(partial_destination, destination).with_context(|| {
         format!(
             "failed to move {} to {}",
             partial_destination.display(),
             destination.display()
         )
-    })?;
+    })
+}
 
+fn probe_segmented(client: &Client, asset: &ReleaseAsset) -> Result<Option<(u64, String)>> {
+    let response = client
+        .get(&asset.browser_download_url)
+        .header(reqwest::header::RANGE, "bytes=0-0")
+        .send()
+        .with_context(|| format!("failed to probe {}", asset.browser_download_url))?;
+
+    if response.status() != reqwest::StatusCode::PARTIAL_CONTENT {
+        return Ok(None);
+    }
+
+    let encoded = response
+        .headers()
+        .get(reqwest::header::CONTENT_ENCODING)
+        .and_then(|value| value.to_str().ok())
+        .map(|value| !value.eq_ignore_ascii_case("identity"))
+        .unwrap_or(false);
+    if encoded {
+        return Ok(None);
+    }
+
+    let total = response
+        .headers()
+        .get(reqwest::header::CONTENT_RANGE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(parse_content_range_total)
+        .filter(|total| asset.size == 0 || *total == asset.size);
+    Ok(total.map(|total| (total, response.url().to_string())))
+}
+
+fn parse_content_range_total(value: &str) -> Option<u64> {
+    value
+        .strip_prefix("bytes ")?
+        .split_once('/')?
+        .1
+        .parse()
+        .ok()
+}
+
+fn parse_content_range_bounds(value: &str) -> Option<(u64, u64, u64)> {
+    let (range, total) = value.strip_prefix("bytes ")?.split_once('/')?;
+    let (start, end) = range.split_once('-')?;
+    Some((start.parse().ok()?, end.parse().ok()?, total.parse().ok()?))
+}
+
+fn segment_layout(total_bytes: u64) -> Vec<(u64, u64)> {
+    let target_chunks = SEGMENT_THREADS as u64 * SEGMENT_CHUNKS_PER_THREAD;
+    let unaligned = total_bytes
+        .div_ceil(target_chunks)
+        .clamp(MIN_SEGMENT_CHUNK_SIZE, MAX_SEGMENT_CHUNK_SIZE);
+    let chunk_size = unaligned.div_ceil(256 * 1024) * (256 * 1024);
+    let chunk_count = total_bytes.div_ceil(chunk_size);
+
+    (0..chunk_count)
+        .map(|index| {
+            let start = index * chunk_size;
+            let end = (start + chunk_size - 1).min(total_bytes - 1);
+            (start, end)
+        })
+        .collect()
+}
+
+fn download_segmented(
+    client: &Client,
+    url: &str,
+    destination: &Path,
+    total_bytes: u64,
+) -> Result<()> {
+    if let Some(parent) = destination.parent() {
+        fs::create_dir_all(parent)
+            .with_context(|| format!("failed to create directory {}", parent.display()))?;
+    }
+
+    let partial_destination = partial_path_for(destination);
+    let file = File::create(&partial_destination)
+        .with_context(|| format!("failed to create {}", partial_destination.display()))?;
+    file.set_len(total_bytes)
+        .context("failed to preallocate segmented download")?;
+    let file = Arc::new(file);
+
+    let chunks = Arc::new(segment_layout(total_bytes));
+    let worker_count = SEGMENT_THREADS.min(chunks.len());
+    let next_chunk = Arc::new(AtomicUsize::new(0));
+    let progress = Arc::new(AtomicU64::new(0));
+    let stop = Arc::new(AtomicBool::new(false));
+    let first_error = Arc::new(Mutex::new(None::<String>));
+    let mut handles = Vec::with_capacity(worker_count);
+
+    for _ in 0..worker_count {
+        let client = client.clone();
+        let url = url.to_owned();
+        let chunks = Arc::clone(&chunks);
+        let file = Arc::clone(&file);
+        let next_chunk = Arc::clone(&next_chunk);
+        let progress = Arc::clone(&progress);
+        let stop = Arc::clone(&stop);
+        let first_error = Arc::clone(&first_error);
+
+        handles.push(thread::spawn(move || loop {
+            if stop.load(Ordering::Relaxed) {
+                return;
+            }
+            let index = next_chunk.fetch_add(1, Ordering::Relaxed);
+            if index >= chunks.len() {
+                return;
+            }
+            let (start, end) = chunks[index];
+            let job = SegmentJob {
+                client: &client,
+                url: &url,
+                file: &file,
+                total_bytes,
+                progress: &progress,
+                stop: &stop,
+            };
+            if let Err(error) = download_segment_range(&job, start, end) {
+                stop.store(true, Ordering::Relaxed);
+                let mut first_error = first_error.lock().unwrap();
+                if first_error.is_none() {
+                    *first_error = Some(format!("{error:#}"));
+                }
+                return;
+            }
+        }));
+    }
+
+    while !handles.iter().all(|handle| handle.is_finished()) {
+        print_progress(progress.load(Ordering::Relaxed), Some(total_bytes));
+        thread::sleep(Duration::from_millis(250));
+    }
+
+    for handle in handles {
+        if handle.join().is_err() {
+            stop.store(true, Ordering::Relaxed);
+            let mut first_error = first_error.lock().unwrap();
+            if first_error.is_none() {
+                *first_error = Some("segment worker panicked".to_string());
+            }
+        }
+    }
+
+    print_progress(progress.load(Ordering::Relaxed), Some(total_bytes));
+    println!();
+
+    if let Some(error) = first_error.lock().unwrap().take() {
+        let _ = fs::remove_file(&partial_destination);
+        bail!(error);
+    }
+
+    if progress.load(Ordering::Relaxed) != total_bytes {
+        let _ = fs::remove_file(&partial_destination);
+        bail!(
+            "size mismatch: expected {}, got {} — partial file removed",
+            format_bytes(total_bytes),
+            format_bytes(progress.load(Ordering::Relaxed))
+        );
+    }
+
+    finalize_partial_file(&partial_destination, destination)
+}
+
+struct SegmentJob<'a> {
+    client: &'a Client,
+    url: &'a str,
+    file: &'a File,
+    total_bytes: u64,
+    progress: &'a AtomicU64,
+    stop: &'a AtomicBool,
+}
+
+fn download_segment_range(job: &SegmentJob<'_>, start: u64, end: u64) -> Result<()> {
+    let mut response = job
+        .client
+        .get(job.url)
+        .header(reqwest::header::RANGE, format!("bytes={start}-{end}"))
+        .send()
+        .with_context(|| format!("failed to open range {start}-{end}"))?;
+
+    if response.status() != reqwest::StatusCode::PARTIAL_CONTENT {
+        bail!("range request failed with HTTP {}", response.status());
+    }
+
+    if let Some((response_start, response_end, response_total)) = response
+        .headers()
+        .get(reqwest::header::CONTENT_RANGE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(parse_content_range_bounds)
+    {
+        if (response_start, response_end, response_total) != (start, end, job.total_bytes) {
+            bail!("content-range header did not match the requested range");
+        }
+    }
+
+    let expected_len = end - start + 1;
+    let mut written = 0_u64;
+    let mut offset = start;
+    let mut buffer = [0_u8; 32 * 1024];
+
+    while written < expected_len {
+        if job.stop.load(Ordering::Relaxed) {
+            bail!("segmented download interrupted");
+        }
+        let read = response
+            .read(&mut buffer)
+            .context("connection interrupted while reading release asset")?;
+        if read == 0 {
+            break;
+        }
+        if written + read as u64 > expected_len {
+            bail!("range response exceeded its requested byte range");
+        }
+        write_all_at(job.file, &buffer[..read], offset).context("failed to write segment")?;
+        written += read as u64;
+        offset += read as u64;
+        job.progress.fetch_add(read as u64, Ordering::Relaxed);
+    }
+
+    if written != expected_len {
+        bail!("range response ended early: {written}/{expected_len} bytes");
+    }
+
+    Ok(())
+}
+
+#[cfg(unix)]
+fn write_all_at(file: &File, mut buffer: &[u8], mut offset: u64) -> std::io::Result<()> {
+    use std::os::unix::fs::FileExt;
+
+    while !buffer.is_empty() {
+        let written = file.write_at(buffer, offset)?;
+        if written == 0 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::WriteZero,
+                "failed to write segment",
+            ));
+        }
+        buffer = &buffer[written..];
+        offset += written as u64;
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn write_all_at(file: &File, mut buffer: &[u8], mut offset: u64) -> std::io::Result<()> {
+    use std::os::windows::fs::FileExt;
+
+    while !buffer.is_empty() {
+        let written = file.seek_write(buffer, offset)?;
+        if written == 0 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::WriteZero,
+                "failed to write segment",
+            ));
+        }
+        buffer = &buffer[written..];
+        offset += written as u64;
+    }
     Ok(())
 }
 
@@ -902,6 +1186,153 @@ fn format_bytes(bytes: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::net::TcpListener;
+
+    fn start_range_server(data: Arc<Vec<u8>>, delay: Duration) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let data = Arc::clone(&data);
+                thread::spawn(move || {
+                    let mut request = Vec::new();
+                    let mut buffer = [0_u8; 1024];
+                    while !request.windows(4).any(|window| window == b"\r\n\r\n") {
+                        let read = stream.read(&mut buffer).unwrap();
+                        if read == 0 {
+                            return;
+                        }
+                        request.extend_from_slice(&buffer[..read]);
+                    }
+
+                    let request = String::from_utf8_lossy(&request);
+                    let range = request
+                        .lines()
+                        .find(|line| line.to_ascii_lowercase().starts_with("range:"))
+                        .and_then(|line| line.split_once(':'))
+                        .map(|(_, value)| value.trim())
+                        .and_then(|value| value.strip_prefix("bytes="))
+                        .and_then(|value| value.split_once('-'))
+                        .map(|(start, end)| {
+                            let start = start.parse::<u64>().unwrap();
+                            let end = if end.is_empty() {
+                                data.len() as u64 - 1
+                            } else {
+                                end.parse::<u64>().unwrap()
+                            };
+                            (start, end)
+                        });
+                    let (start, end, partial) = range
+                        .map(|(start, end)| (start, end, true))
+                        .unwrap_or((0, data.len() as u64 - 1, false));
+                    let body = &data[start as usize..=end as usize];
+                    let status = if partial {
+                        "206 Partial Content"
+                    } else {
+                        "200 OK"
+                    };
+                    let content_range = if partial {
+                        format!("content-range: bytes {start}-{end}/{}\r\n", data.len())
+                    } else {
+                        String::new()
+                    };
+                    let headers = format!(
+                        "HTTP/1.1 {status}\r\ncontent-length: {}\r\naccept-ranges: bytes\r\n{content_range}connection: close\r\n\r\n",
+                        body.len()
+                    );
+                    if stream.write_all(headers.as_bytes()).is_err() {
+                        return;
+                    }
+                    for chunk in body.chunks(64 * 1024) {
+                        if stream.write_all(chunk).is_err() {
+                            return;
+                        }
+                        if delay > Duration::ZERO {
+                            thread::sleep(delay);
+                        }
+                    }
+                });
+            }
+        });
+        format!("http://{address}/file.bin")
+    }
+
+    fn test_data(len: usize) -> Vec<u8> {
+        (0..len).map(|index| (index % 251) as u8).collect()
+    }
+
+    fn temp_destination(name: &str) -> PathBuf {
+        env::temp_dir().join(format!(
+            "orangedl-bootstrap-{name}-{}.bin",
+            std::process::id()
+        ))
+    }
+
+    #[test]
+    fn segmented_download_reassembles_exact_file() {
+        let data = Arc::new(test_data(3 * 1024 * 1024 + 123));
+        let url = start_range_server(Arc::clone(&data), Duration::ZERO);
+        let client = Client::new();
+        let asset = ReleaseAsset {
+            name: "file.bin".to_string(),
+            browser_download_url: url,
+            size: data.len() as u64,
+        };
+        let destination = temp_destination("segments");
+
+        download_segmented(
+            &client,
+            &asset.browser_download_url,
+            &destination,
+            asset.size,
+        )
+        .unwrap();
+
+        assert_eq!(fs::read(&destination).unwrap(), data.as_slice());
+        let _ = fs::remove_file(destination);
+    }
+
+    #[test]
+    #[ignore = "manual empirical benchmark; run with --ignored --nocapture"]
+    fn benchmark_single_vs_segmented() {
+        for (label, segmented, size) in [
+            ("single", false, 8 * 1024 * 1024_usize),
+            ("segmented", true, 64 * 1024 * 1024_usize),
+        ] {
+            let data = Arc::new(test_data(size));
+            let url = start_range_server(Arc::clone(&data), Duration::from_millis(10));
+            let client = Client::new();
+            let asset = ReleaseAsset {
+                name: "file.bin".to_string(),
+                browser_download_url: url,
+                size: data.len() as u64,
+            };
+            let destination = temp_destination(label);
+            let started = Instant::now();
+
+            if segmented {
+                download_segmented(
+                    &client,
+                    &asset.browser_download_url,
+                    &destination,
+                    asset.size,
+                )
+                .unwrap();
+            } else {
+                download_single(&client, &asset, &destination).unwrap();
+            }
+
+            let elapsed = started.elapsed();
+            assert_eq!(fs::read(&destination).unwrap(), data.as_slice());
+            println!(
+                "\n{label}: {:.3}s, {:.1} MiB/s",
+                elapsed.as_secs_f64(),
+                size as f64 / 1024.0 / 1024.0 / elapsed.as_secs_f64()
+            );
+            let _ = fs::remove_file(destination);
+        }
+    }
 
     fn current_platform_asset_name(arch: Option<&str>) -> Option<String> {
         let arch = arch.map(|value| format!("-{value}")).unwrap_or_default();
@@ -978,7 +1409,10 @@ mod tests {
 
     #[test]
     fn asset_kind_classifies_installers_and_apps() {
-        assert_eq!(asset_kind("OrangeDL_0.1.0_x64-setup.exe"), AssetKind::Installer);
+        assert_eq!(
+            asset_kind("OrangeDL_0.1.0_x64-setup.exe"),
+            AssetKind::Installer
+        );
         assert_eq!(asset_kind("OrangeDL-installer.msi"), AssetKind::Installer);
         assert_eq!(asset_kind("OrangeDL.dmg"), AssetKind::Installer);
         assert_eq!(asset_kind("OrangeDL.exe"), AssetKind::App);
