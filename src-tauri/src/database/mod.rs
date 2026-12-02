@@ -53,15 +53,10 @@ pub async fn connect(app: &AppHandle) -> Result<SqlitePool> {
 }
 
 pub async fn migrate(pool: &SqlitePool) -> Result<()> {
-    // Schema version table — tracks applied migrations so each version runs exactly once.
-    sqlx::query(
-        "CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY NOT NULL, applied_at TEXT NOT NULL)",
-    )
-    .execute(pool)
-    .await?;
-
-    sqlx::query(
+    sqlx::raw_sql(
         r#"
+        CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY NOT NULL, applied_at TEXT NOT NULL);
+
         CREATE TABLE IF NOT EXISTS downloads (
             id TEXT PRIMARY KEY NOT NULL,
             url TEXT NOT NULL,
@@ -77,17 +72,9 @@ pub async fn migrate(pool: &SqlitePool) -> Result<()> {
             updated_at TEXT NOT NULL,
             speed_limit_bps INTEGER
         );
-        "#,
-    )
-    .execute(pool)
-    .await?;
 
-    sqlx::query("CREATE INDEX IF NOT EXISTS idx_downloads_status ON downloads(status);")
-        .execute(pool)
-        .await?;
+        CREATE INDEX IF NOT EXISTS idx_downloads_status ON downloads(status);
 
-    sqlx::query(
-        r#"
         CREATE TABLE IF NOT EXISTS settings (
             key TEXT PRIMARY KEY NOT NULL,
             value TEXT NOT NULL,
