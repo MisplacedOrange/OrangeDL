@@ -32,6 +32,17 @@ export interface Download {
   checksumSha256: string | null;
 }
 
+export interface DownloadProgress {
+  id: string;
+  totalBytes: number | null;
+  downloadedBytes: number;
+  progress: number;
+  speedBps: number;
+  etaSeconds: number | null;
+  status: DownloadStatus;
+  updatedAt: string;
+}
+
 export interface DownloadSummary {
   total: number;
   active: number;

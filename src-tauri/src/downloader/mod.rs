@@ -37,7 +37,12 @@ pub type Result<T> = std::result::Result<T, DownloadError>;
 const MAX_RETRIES: usize = 3;
 const PROGRESS_EVENT_CAPACITY: usize = 256;
 
-type ProgressSender = mpsc::Sender<Download>;
+enum DownloadEvent {
+    Full(Download),
+    Progress(crate::models::DownloadProgress),
+}
+
+type ProgressSender = mpsc::Sender<DownloadEvent>;
 const MAX_REDIRECTS: usize = 10;
 const MAX_IDLE_CONNECTIONS_PER_HOST: usize = 8;
 const PROGRESS_INTERVAL_MS: u64 = 750;
@@ -201,7 +206,8 @@ pub struct DownloadManager {
 
 impl DownloadManager {
     pub fn new(app: AppHandle, pool: SqlitePool) -> Self {
-        let (progress_tx, mut progress_rx) = mpsc::channel::<Download>(PROGRESS_EVENT_CAPACITY);
+        let (progress_tx, mut progress_rx) =
+            mpsc::channel::<DownloadEvent>(PROGRESS_EVENT_CAPACITY);
         let app_for_events = app.clone();
         let event_pool = pool.clone();
 
@@ -210,7 +216,15 @@ impl DownloadManager {
             use tauri_plugin_notification::NotificationExt;
             use tauri_plugin_opener::OpenerExt;
 
-            while let Some(download) = progress_rx.recv().await {
+            while let Some(event) = progress_rx.recv().await {
+                let download = match event {
+                    DownloadEvent::Progress(progress) => {
+                        let _ = app_for_events.emit("download-progress", &progress);
+                        continue;
+                    }
+                    DownloadEvent::Full(download) => download,
+                };
+
                 let _ = app_for_events.emit("download-progress", &download);
 
                 match download.status {
@@ -1660,12 +1674,10 @@ async fn publish_progress(
     speed_bps: f64,
     progress_tx: &ProgressSender,
 ) -> Result<()> {
-    if let Some(mut download) =
+    if let Some(progress) =
         database::update_progress(pool, id, downloaded_bytes, total_bytes, speed_bps).await?
     {
-        download.eta_seconds =
-            estimate_eta(download.total_bytes, download.downloaded_bytes, speed_bps);
-        publish_progress_sample(progress_tx, download);
+        publish_progress_sample(progress_tx, progress);
     }
 
     Ok(())
@@ -1830,17 +1842,20 @@ async fn remove_partial_files(temp_path: &Path) {
     }
 }
 
-fn publish_progress_sample(progress_tx: &ProgressSender, download: Download) {
+fn publish_progress_sample(
+    progress_tx: &ProgressSender,
+    progress: crate::models::DownloadProgress,
+) {
     // Intermediate samples are superseded by the next tick. Dropping them when
     // the UI/event consumer is behind is preferable to unbounded memory growth
     // or backpressuring active network workers.
-    let _ = progress_tx.try_send(download);
+    let _ = progress_tx.try_send(DownloadEvent::Progress(progress));
 }
 
 async fn publish_full(progress_tx: &ProgressSender, download: Download) {
     // Lifecycle transitions are not redundant; wait for bounded capacity rather
     // than silently losing completion, failure, pause, removal, or resume.
-    let _ = progress_tx.send(download).await;
+    let _ = progress_tx.send(DownloadEvent::Full(download)).await;
 }
 
 /// Exponential backoff with nanosecond-derived jitter.
@@ -1852,6 +1867,7 @@ fn exponential_backoff_delay(attempt: usize) -> Duration {
     Duration::from_secs(base.saturating_add(jitter).min(120))
 }
 
+#[cfg(test)]
 fn estimate_eta(total_bytes: Option<u64>, downloaded_bytes: u64, speed_bps: f64) -> Option<u64> {
     let total = total_bytes?;
     if speed_bps <= 1.0 || downloaded_bytes >= total {
@@ -2327,16 +2343,15 @@ mod tests {
     #[tokio::test]
     async fn publish_drops_superseded_progress_when_channel_is_full() {
         let (progress_tx, mut progress_rx) = mpsc::channel(1);
-        let mut first = Download::new(
+        let first = crate::models::DownloadProgress::new(
             "download-id".to_owned(),
-            "https://example.com/file.bin".to_owned(),
-            "file.bin".to_owned(),
-            "/tmp/file.bin".to_owned(),
-            "/tmp/file.bin.part".to_owned(),
+            Some(100),
+            1,
+            1.0,
             None,
+            DownloadStatus::Downloading,
+            "now".to_owned(),
         );
-        first.status = DownloadStatus::Downloading;
-        first.downloaded_bytes = 1;
         let mut second = first.clone();
         second.downloaded_bytes = 2;
 
@@ -2344,10 +2359,10 @@ mod tests {
         publish_progress_sample(&progress_tx, second);
 
         assert_eq!(
-            progress_rx
-                .recv()
-                .await
-                .map(|download| download.downloaded_bytes),
+            progress_rx.recv().await.map(|event| match event {
+                DownloadEvent::Progress(progress) => progress.downloaded_bytes,
+                DownloadEvent::Full(_) => 0,
+            }),
             Some(1)
         );
         assert!(progress_rx.try_recv().is_err());

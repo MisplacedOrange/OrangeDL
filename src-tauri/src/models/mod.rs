@@ -110,6 +110,50 @@ pub struct ExecutorSummary {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct DownloadProgress {
+    pub id: String,
+    pub total_bytes: Option<u64>,
+    pub downloaded_bytes: u64,
+    pub progress: f64,
+    pub speed_bps: f64,
+    pub eta_seconds: Option<u64>,
+    pub status: DownloadStatus,
+    pub updated_at: String,
+}
+
+impl DownloadProgress {
+    pub fn new(
+        id: String,
+        total_bytes: Option<u64>,
+        downloaded_bytes: u64,
+        speed_bps: f64,
+        eta_seconds: Option<u64>,
+        status: DownloadStatus,
+        updated_at: String,
+    ) -> Self {
+        let progress = match total_bytes {
+            Some(total) if total > 0 => {
+                ((downloaded_bytes as f64 / total as f64) * 100.0).min(100.0)
+            }
+            Some(_) => 100.0,
+            None => 0.0,
+        };
+
+        Self {
+            id,
+            total_bytes,
+            downloaded_bytes,
+            progress,
+            speed_bps,
+            eta_seconds,
+            status,
+            updated_at,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Download {
     pub id: String,
     pub url: String,
@@ -220,7 +264,7 @@ impl From<DownloadRow> for Download {
     }
 }
 
-fn non_negative_u64(value: i64) -> Option<u64> {
+pub(crate) fn non_negative_u64(value: i64) -> Option<u64> {
     if value < 0 {
         None
     } else {

@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::downloader::{DownloadError, Result};
-use crate::models::{AppSettings, Download, DownloadRow, DownloadStatus, ExecutorSummary};
+use crate::models::{
+    non_negative_u64, AppSettings, Download, DownloadProgress, DownloadRow, DownloadStatus,
+    ExecutorSummary,
+};
 use sqlx::sqlite::{
     SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteRow, SqliteSynchronous,
 };
@@ -305,13 +308,21 @@ pub async fn get_total_speed_bps(pool: &SqlitePool) -> Result<f64> {
     Ok(speed.max(0.0))
 }
 
+fn estimate_eta(total_bytes: Option<u64>, downloaded_bytes: u64, speed_bps: f64) -> Option<u64> {
+    let total = total_bytes?;
+    if speed_bps <= 1.0 || downloaded_bytes >= total {
+        return None;
+    }
+    Some(((total - downloaded_bytes) as f64 / speed_bps).ceil() as u64)
+}
+
 pub async fn update_progress(
     pool: &SqlitePool,
     id: &str,
     downloaded_bytes: u64,
     total_bytes: Option<u64>,
     speed_bps: f64,
-) -> Result<Option<Download>> {
+) -> Result<Option<DownloadProgress>> {
     let row = sqlx::query(
         r#"
         UPDATE downloads
@@ -322,11 +333,7 @@ pub async fn update_progress(
             error = NULL,
             updated_at = ?
         WHERE id = ? AND status = 'downloading'
-        RETURNING id, url, file_name, destination, temp_path, total_bytes, downloaded_bytes,
-                  status, speed_bps, error, created_at, updated_at, speed_limit_bps,
-                  COALESCE(retry_count, 0) as retry_count,
-                  COALESCE(max_retries, 3) as max_retries,
-                  checksum_sha256
+        RETURNING id, total_bytes, downloaded_bytes, status, speed_bps, updated_at
         "#,
     )
     .bind(to_i64(downloaded_bytes))
@@ -334,7 +341,28 @@ pub async fn update_progress(
     .bind(speed_bps.max(0.0))
     .bind(now())
     .bind(id)
-    .try_map(download_from_row)
+    .try_map(|row: SqliteRow| {
+        let status_text: String = row.try_get("status")?;
+        let status = status_text.parse().map_err(|_| {
+            sqlx::Error::Decode(format!("invalid download status: {status_text}").into())
+        })?;
+        let total_bytes = row
+            .try_get::<Option<i64>, _>("total_bytes")?
+            .and_then(non_negative_u64);
+        let downloaded_bytes = non_negative_u64(row.try_get("downloaded_bytes")?).unwrap_or(0);
+        let speed_bps = row.try_get("speed_bps")?;
+        let eta_seconds = estimate_eta(total_bytes, downloaded_bytes, speed_bps);
+
+        Ok(DownloadProgress::new(
+            row.try_get("id")?,
+            total_bytes,
+            downloaded_bytes,
+            speed_bps,
+            eta_seconds,
+            status,
+            row.try_get("updated_at")?,
+        ))
+    })
     .fetch_optional(pool)
     .await?;
 
