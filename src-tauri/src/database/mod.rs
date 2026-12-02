@@ -319,7 +319,7 @@ pub async fn update_progress(
     total_bytes: Option<u64>,
     speed_bps: f64,
 ) -> Result<Option<Download>> {
-    sqlx::query(
+    let row = sqlx::query(
         r#"
         UPDATE downloads
         SET downloaded_bytes = ?,
@@ -329,6 +329,11 @@ pub async fn update_progress(
             error = NULL,
             updated_at = ?
         WHERE id = ? AND status = 'downloading'
+        RETURNING id, url, file_name, destination, temp_path, total_bytes, downloaded_bytes,
+                  status, speed_bps, error, created_at, updated_at, speed_limit_bps,
+                  COALESCE(retry_count, 0) as retry_count,
+                  COALESCE(max_retries, 3) as max_retries,
+                  checksum_sha256
         "#,
     )
     .bind(to_i64(downloaded_bytes))
@@ -336,10 +341,11 @@ pub async fn update_progress(
     .bind(speed_bps.max(0.0))
     .bind(now())
     .bind(id)
-    .execute(pool)
+    .try_map(download_from_row)
+    .fetch_optional(pool)
     .await?;
 
-    get_download(pool, id).await
+    Ok(row)
 }
 
 pub async fn set_status(
@@ -1131,5 +1137,48 @@ mod tests {
         assert!(!get_bool_setting(&pool, KEY_NOTIFICATIONS_ENABLED, true)
             .await
             .expect("get notifications"));
+    }
+
+    #[tokio::test]
+    #[ignore = "manual empirical benchmark; run with --ignored --nocapture"]
+    async fn benchmark_update_progress() {
+        let pool = in_memory_pool().await;
+        let dl = crate::models::Download::new(
+            "bench-progress".to_string(),
+            "https://example.com/bench.bin".to_string(),
+            "bench.bin".to_string(),
+            "/tmp/bench.bin".to_string(),
+            "/tmp/bench.bin.part".to_string(),
+            None,
+        );
+        insert_download(&pool, &dl).await.expect("insert");
+        set_status(
+            &pool,
+            "bench-progress",
+            crate::models::DownloadStatus::Downloading,
+            None,
+        )
+        .await
+        .expect("downloading status");
+
+        const ITERATIONS: u64 = 2_000;
+        let started = std::time::Instant::now();
+        for index in 0..ITERATIONS {
+            update_progress(
+                &pool,
+                "bench-progress",
+                index,
+                Some(ITERATIONS),
+                1_000_000.0,
+            )
+            .await
+            .expect("update progress");
+        }
+        let elapsed = started.elapsed();
+        println!(
+            "update_progress: {ITERATIONS} iterations in {:.3}s ({:.1} µs/update)",
+            elapsed.as_secs_f64(),
+            elapsed.as_secs_f64() * 1_000_000.0 / ITERATIONS as f64
+        );
     }
 }
