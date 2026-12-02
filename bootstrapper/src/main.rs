@@ -375,7 +375,7 @@ fn verify_sha256(path: &Path, expected_hex: &str) -> Result<()> {
     })?;
 
     let mut hasher = Sha256::new();
-    let mut buffer = [0_u8; 64 * 1024];
+    let mut buffer = [0_u8; 32 * 1024];
 
     loop {
         let bytes_read = file
@@ -480,7 +480,7 @@ fn download_single(client: &Client, asset: &ReleaseAsset, destination: &Path) ->
     let mut file = File::create(&partial_destination)
         .with_context(|| format!("failed to create {}", partial_destination.display()))?;
 
-    let mut buffer = [0_u8; 64 * 1024];
+    let mut buffer = [0_u8; 32 * 1024];
     let mut downloaded = 0_u64;
     let mut last_report = Instant::now();
 
@@ -732,7 +732,7 @@ fn download_segment_range(job: &SegmentJob<'_>, start: u64, end: u64) -> Result<
     let expected_len = end - start + 1;
     let mut written = 0_u64;
     let mut offset = start;
-    let mut buffer = [0_u8; 64 * 1024];
+    let mut buffer = [0_u8; 32 * 1024];
 
     while written < expected_len {
         if job.stop.load(Ordering::Relaxed) {
