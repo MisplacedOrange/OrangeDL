@@ -17,6 +17,8 @@ import type {
 } from "../lib/types";
 import { formatBytes, formatSpeed } from "../lib/format";
 
+const filenameCollator = new Intl.Collator(undefined, { sensitivity: "base" });
+
 interface DownloadsPageProps {
   downloads: Download[];
   summary: DownloadSummary;
@@ -283,7 +285,7 @@ export function DownloadsPage({
     }
     return [...counts]
       .map(([name, count]) => ({ name, count }))
-      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+      .sort((a, b) => filenameCollator.compare(a.name, b.name));
   }, [downloads]);
   const activeSource =
     source === "all" || sourceOptions.some((option) => option.name === source)
@@ -308,7 +310,7 @@ export function DownloadsPage({
       const pinnedOrder = Number(pinnedIds.has(b.id)) - Number(pinnedIds.has(a.id));
       if (pinnedOrder !== 0) return pinnedOrder;
       if (sort === "oldest") return Date.parse(a.createdAt) - Date.parse(b.createdAt);
-      if (sort === "name") return a.fileName.localeCompare(b.fileName, undefined, { sensitivity: "base" });
+      if (sort === "name") return filenameCollator.compare(a.fileName, b.fileName);
       if (sort === "size") return (b.totalBytes ?? -1) - (a.totalBytes ?? -1);
       if (sort === "progress") return b.progress - a.progress;
       return Date.parse(b.createdAt) - Date.parse(a.createdAt);
