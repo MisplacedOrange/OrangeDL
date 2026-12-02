@@ -2486,7 +2486,7 @@ mod tests {
         let _ = tokio::fs::remove_dir_all(directory).await;
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
     #[ignore = "manual empirical benchmark; run with --ignored --nocapture"]
     async fn benchmark_single_vs_segmented_download_once() {
         for (label, size, write_delay, request_latency) in [
