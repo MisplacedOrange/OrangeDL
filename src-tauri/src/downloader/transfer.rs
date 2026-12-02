@@ -192,13 +192,15 @@ impl SharedRateLimiter {
             return;
         }
 
-        let mut state = self.state.lock().await;
-        state.bytes = state.bytes.saturating_add(bytes);
-        let expected = std::time::Duration::from_secs_f64(state.bytes as f64 / limit as f64);
-        let actual = state.started.elapsed();
+        let wait = {
+            let mut state = self.state.lock().await;
+            state.bytes = state.bytes.saturating_add(bytes);
+            let expected = std::time::Duration::from_secs_f64(state.bytes as f64 / limit as f64);
+            let actual = state.started.elapsed();
+            expected.checked_sub(actual)
+        };
 
-        if expected > actual {
-            let wait = expected - actual;
+        if let Some(wait) = wait {
             tokio::select! {
                 _ = tokio::time::sleep(wait) => {}
                 _ = token.cancelled() => {}
