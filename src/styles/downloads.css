@@ -300,10 +300,6 @@
   padding: 8px 4px 12px 0;
 }
 
-.download-table-body.is-virtual {
-  gap: 8px;
-}
-
 .download-table.is-compact .download-table-body {
   gap: 2px;
 }
