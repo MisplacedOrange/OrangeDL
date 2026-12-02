@@ -250,6 +250,7 @@ impl DownloadManager {
         let client = Client::builder()
             .redirect(download_redirect_policy())
             .connect_timeout(Duration::from_secs(20))
+            .read_timeout(STALL_TIMEOUT)
             .timeout(Duration::from_secs(60 * 60 * 24))
             .pool_max_idle_per_host(MAX_IDLE_CONNECTIONS_PER_HOST)
             .tcp_nodelay(true)
