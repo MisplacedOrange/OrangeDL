@@ -351,7 +351,7 @@ export function DownloadsPage({
     });
   }, [activeSource, downloads, filter, deferredSearch, pinnedIds, sort]);
 
-  const useVirtualRows = visibleDownloads.length >= 100;
+  const useVirtualRows = visibleDownloads.length >= 50;
   const rowGap = compact ? 2 : 8;
   const rowVirtualizer = useVirtualizer({
     count: useVirtualRows ? visibleDownloads.length : 0,
