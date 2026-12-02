@@ -24,7 +24,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
 use tokio::fs::OpenOptions;
-use tokio::io::{AsyncReadExt, AsyncWriteExt, BufWriter};
+use tokio::io::{AsyncWriteExt, BufWriter};
 use tokio::sync::{mpsc, Notify};
 use tokio_util::sync::CancellationToken;
 use url::{Host, Url};
@@ -1530,19 +1530,26 @@ async fn throttle_if_needed(
 }
 
 async fn compute_sha256(path: &Path) -> Result<String> {
-    let mut file = tokio::fs::File::open(path).await?;
-    let mut hasher = Sha256::new();
-    let mut buffer = vec![0_u8; 1024 * 1024];
+    let path = path.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        use std::io::Read;
 
-    loop {
-        let read = file.read(&mut buffer).await?;
-        if read == 0 {
-            break;
+        let mut file = std::fs::File::open(path)?;
+        let mut hasher = Sha256::new();
+        let mut buffer = vec![0_u8; 64 * 1024];
+
+        loop {
+            let read = file.read(&mut buffer)?;
+            if read == 0 {
+                break;
+            }
+            hasher.update(&buffer[..read]);
         }
-        hasher.update(&buffer[..read]);
-    }
 
-    Ok(hex::encode(hasher.finalize()))
+        Ok(hex::encode(hasher.finalize()))
+    })
+    .await
+    .map_err(|error| DownloadError::Config(format!("checksum task failed: {error}")))?
 }
 
 fn normalize_sha256(value: &str) -> Result<String> {
@@ -2079,6 +2086,34 @@ fn download_redirect_policy() -> reqwest::redirect::Policy {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    #[ignore = "manual empirical benchmark; run with --ignored --nocapture"]
+    async fn benchmark_streaming_sha256() {
+        let path = std::env::temp_dir().join(format!(
+            "orangedl-sha256-bench-{}.bin",
+            uuid::Uuid::new_v4()
+        ));
+        let block = vec![0x5a_u8; 1024 * 1024];
+        {
+            let mut file = std::fs::File::create(&path).unwrap();
+            for _ in 0..128 {
+                std::io::Write::write_all(&mut file, &block).unwrap();
+            }
+        }
+
+        let started = Instant::now();
+        let hash = compute_sha256(&path).await.unwrap();
+        let elapsed = started.elapsed();
+        assert_eq!(hash.len(), 64);
+        println!(
+            "sha256 128 MiB: {:.3}s, {:.1} MiB/s",
+            elapsed.as_secs_f64(),
+            128.0 / elapsed.as_secs_f64()
+        );
+
+        let _ = tokio::fs::remove_file(path).await;
+    }
 
     // --- sanitize_file_name ---
 
