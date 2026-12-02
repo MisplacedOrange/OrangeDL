@@ -401,7 +401,16 @@ async fn download_chunk(
 
     let response = tokio::select! {
         _ = shared.worker_token.cancelled() => return Ok(false),
-        response = request.send() => response?,
+        response = tokio::time::timeout(super::STALL_TIMEOUT, request.send()) => {
+            match response {
+                Ok(response) => response?,
+                Err(_) => {
+                    return Err(DownloadError::Config(
+                        "range response stalled — no headers received".into(),
+                    ));
+                }
+            }
+        },
     };
 
     if response.status() == StatusCode::OK && shared.if_range.is_some() {
