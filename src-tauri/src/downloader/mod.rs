@@ -393,7 +393,7 @@ impl DownloadManager {
             release_destination_claim(&temp_path).await;
             return Err(error);
         }
-        publish(&self.progress_tx, download.clone()).await;
+        publish_full(&self.progress_tx, download.clone()).await;
         self.notify.notify_one();
         Ok(download)
     }
@@ -415,7 +415,7 @@ impl DownloadManager {
         let updated = database::set_status(&self.pool, id, DownloadStatus::Paused, None)
             .await?
             .ok_or(DownloadError::NotFound)?;
-        publish(&self.progress_tx, updated.clone()).await;
+        publish_full(&self.progress_tx, updated.clone()).await;
         Ok(updated)
     }
 
@@ -438,7 +438,7 @@ impl DownloadManager {
         let updated = database::set_status(&self.pool, id, DownloadStatus::Queued, None)
             .await?
             .ok_or(DownloadError::NotFound)?;
-        publish(&self.progress_tx, updated.clone()).await;
+        publish_full(&self.progress_tx, updated.clone()).await;
         self.notify.notify_one();
         Ok(updated)
     }
@@ -458,7 +458,7 @@ impl DownloadManager {
         let updated = database::set_status(&self.pool, id, DownloadStatus::Cancelled, None)
             .await?
             .ok_or(DownloadError::NotFound)?;
-        publish(&self.progress_tx, updated.clone()).await;
+        publish_full(&self.progress_tx, updated.clone()).await;
         Ok(updated)
     }
 
@@ -496,7 +496,7 @@ impl DownloadManager {
 
         for id in &ids {
             if let Ok(Some(download)) = database::get_download(&self.pool, id).await {
-                publish(&self.progress_tx, download).await;
+                publish_full(&self.progress_tx, download).await;
             }
         }
 
@@ -508,7 +508,7 @@ impl DownloadManager {
 
         for id in &ids {
             if let Ok(Some(download)) = database::get_download(&self.pool, id).await {
-                publish(&self.progress_tx, download).await;
+                publish_full(&self.progress_tx, download).await;
             }
         }
 
@@ -521,7 +521,7 @@ impl DownloadManager {
 
         for id in &ids {
             if let Ok(Some(download)) = database::get_download(&self.pool, id).await {
-                publish(&self.progress_tx, download).await;
+                publish_full(&self.progress_tx, download).await;
             }
         }
 
@@ -784,7 +784,7 @@ impl DownloadManager {
         );
 
         database::insert_video_download(&self.pool, &download, &request.quality).await?;
-        publish(&self.progress_tx, download.clone()).await;
+        publish_full(&self.progress_tx, download.clone()).await;
         self.notify.notify_one();
         Ok(download)
     }
@@ -856,7 +856,7 @@ impl DownloadManager {
                     )
                     .await
                     {
-                        publish(&progress_tx, d).await;
+                        publish_full(&progress_tx, d).await;
                     }
                 }
             } else {
@@ -880,7 +880,7 @@ impl DownloadManager {
         if let Ok(Some(d)) =
             database::set_status(&pool, &id, DownloadStatus::Downloading, None).await
         {
-            publish(&progress_tx, d).await;
+            publish_full(&progress_tx, d).await;
         }
 
         // yt-dlp emits progress lines very frequently. Rather than spawning a
@@ -916,7 +916,7 @@ impl DownloadManager {
                         )
                         .await
                         {
-                            publish(&tx, download).await;
+                            publish_progress_sample(&tx, download);
                         }
                     }
                 };
@@ -1009,7 +1009,7 @@ impl DownloadManager {
                 if let Ok(Some(d)) =
                     database::set_status(&pool, &id, DownloadStatus::Completed, None).await
                 {
-                    publish(&progress_tx, d).await;
+                    publish_full(&progress_tx, d).await;
                 }
             }
             Err(media_extractor::MediaError::Cancelled) => {
@@ -1018,7 +1018,7 @@ impl DownloadManager {
                     let _ = tokio::fs::remove_dir_all(&temp_dir).await;
                 }
                 if let Ok(Some(d)) = database::set_status(&pool, &id, status, None).await {
-                    publish(&progress_tx, d).await;
+                    publish_full(&progress_tx, d).await;
                 }
             }
             Err(e) => {
@@ -1026,7 +1026,7 @@ impl DownloadManager {
                     database::set_status(&pool, &id, DownloadStatus::Failed, Some(&e.to_string()))
                         .await
                 {
-                    publish(&progress_tx, d).await;
+                    publish_full(&progress_tx, d).await;
                 }
             }
         }
@@ -1042,7 +1042,7 @@ impl DownloadManager {
         if let Ok(Some(download)) =
             database::set_status(&pool, &id, DownloadStatus::Downloading, None).await
         {
-            publish(&progress_tx, download).await;
+            publish_full(&progress_tx, download).await;
         }
 
         let mut attempt = 0;
@@ -1090,7 +1090,7 @@ impl DownloadManager {
                         .await
                         {
                             download.error = Some(message);
-                            publish(&progress_tx, download).await;
+                            publish_full(&progress_tx, download).await;
                         }
 
                         tokio::select! {
@@ -1106,7 +1106,7 @@ impl DownloadManager {
                             database::set_status(&pool, &id, DownloadStatus::Failed, Some(&message))
                                 .await
                         {
-                            publish(&progress_tx, download).await;
+                            publish_full(&progress_tx, download).await;
                         }
                         break;
                     }
@@ -1569,7 +1569,7 @@ impl DownloadManager {
         }
 
         if let Ok(Some(download)) = database::set_status(pool, id, status, None).await {
-            publish(progress_tx, download).await;
+            publish_full(progress_tx, download).await;
         }
     }
 
@@ -1665,7 +1665,7 @@ async fn publish_progress(
     {
         download.eta_seconds =
             estimate_eta(download.total_bytes, download.downloaded_bytes, speed_bps);
-        publish(progress_tx, download).await;
+        publish_progress_sample(progress_tx, download);
     }
 
     Ok(())
@@ -1686,7 +1686,7 @@ async fn finalize_file(
     database::update_progress(pool, id, final_size, Some(final_size), 0.0).await?;
 
     if let Some(download) = database::set_status(pool, id, DownloadStatus::Completed, None).await? {
-        publish(progress_tx, download).await;
+        publish_full(progress_tx, download).await;
     }
 
     Ok(())
@@ -1830,17 +1830,17 @@ async fn remove_partial_files(temp_path: &Path) {
     }
 }
 
-async fn publish(progress_tx: &ProgressSender, download: Download) {
-    if download.status == DownloadStatus::Downloading {
-        // Intermediate samples are superseded by the next tick. Dropping them
-        // when the UI/event consumer is behind is preferable to unbounded
-        // memory growth or backpressuring active network workers.
-        let _ = progress_tx.try_send(download);
-    } else {
-        // Lifecycle transitions are not redundant; wait for bounded capacity
-        // rather than silently losing completion, failure, pause, or removal.
-        let _ = progress_tx.send(download).await;
-    }
+fn publish_progress_sample(progress_tx: &ProgressSender, download: Download) {
+    // Intermediate samples are superseded by the next tick. Dropping them when
+    // the UI/event consumer is behind is preferable to unbounded memory growth
+    // or backpressuring active network workers.
+    let _ = progress_tx.try_send(download);
+}
+
+async fn publish_full(progress_tx: &ProgressSender, download: Download) {
+    // Lifecycle transitions are not redundant; wait for bounded capacity rather
+    // than silently losing completion, failure, pause, removal, or resume.
+    let _ = progress_tx.send(download).await;
 }
 
 /// Exponential backoff with nanosecond-derived jitter.
@@ -2340,8 +2340,8 @@ mod tests {
         let mut second = first.clone();
         second.downloaded_bytes = 2;
 
-        publish(&progress_tx, first).await;
-        publish(&progress_tx, second).await;
+        publish_progress_sample(&progress_tx, first);
+        publish_progress_sample(&progress_tx, second);
 
         assert_eq!(
             progress_rx
