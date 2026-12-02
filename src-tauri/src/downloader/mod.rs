@@ -706,12 +706,15 @@ impl DownloadManager {
 
     pub async fn check_for_updates(&self) -> Result<UpdateCheckResult> {
         let current_version = env!("CARGO_PKG_VERSION").to_owned();
-        let response = self
-            .client
-            .get("https://api.github.com/repos/misplacedorange/OrangeDL/releases/latest")
-            .header("User-Agent", "OrangeDL update check")
-            .send()
-            .await?;
+        let response = tokio::time::timeout(
+            Duration::from_secs(15),
+            self.client
+                .get("https://api.github.com/repos/misplacedorange/OrangeDL/releases/latest")
+                .header("User-Agent", "OrangeDL update check")
+                .send(),
+        )
+        .await
+        .map_err(|_| DownloadError::Config("update check timed out".into()))??;
 
         if !response.status().is_success() {
             return Ok(UpdateCheckResult {
@@ -735,7 +738,9 @@ impl DownloadManager {
         // Decode only the two fields used by the update check. GitHub release
         // responses include every asset and substantial repository metadata;
         // materializing them as a `Value` allocates memory the caller never reads.
-        let body = response.text().await?;
+        let body = tokio::time::timeout(Duration::from_secs(15), response.text())
+            .await
+            .map_err(|_| DownloadError::Config("update response timed out".into()))??;
         let value: ReleaseResponse = serde_json::from_str(&body)
             .map_err(|error| DownloadError::Config(format!("invalid release response: {error}")))?;
         let latest_version = value
