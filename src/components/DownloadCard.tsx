@@ -9,7 +9,9 @@ import { formatBytes, formatEta, formatSpeed, progressValue, statusLabel } from 
 interface DownloadCardProps {
   download: Download;
   pinned?: boolean;
+  expanded?: boolean;
   onTogglePinned?: (id: string) => void;
+  onToggleExpanded?: (id: string) => void;
   onDownloadAgain?: (url: string) => void;
   onPause: (id: string) => void;
   onResume: (id: string) => void;
@@ -26,7 +28,9 @@ interface DownloadCardProps {
 export const DownloadCard = memo(function DownloadCard({
   download,
   pinned = false,
+  expanded: controlledExpanded,
   onTogglePinned,
+  onToggleExpanded,
   onDownloadAgain,
   onPause,
   onResume,
@@ -39,7 +43,8 @@ export const DownloadCard = memo(function DownloadCard({
   onMove,
   onRename,
 }: DownloadCardProps) {
-  const [expanded, setExpanded] = useState(false);
+  const [internalExpanded, setInternalExpanded] = useState(false);
+  const expanded = controlledExpanded ?? internalExpanded;
   const [copied, setCopied] = useState(false);
   const [copiedError, setCopiedError] = useState(false);
   const [speedDraft, setSpeedDraft] = useState(
@@ -142,12 +147,16 @@ export const DownloadCard = memo(function DownloadCard({
         role="button"
         tabIndex={0}
         className="download-row-summary"
-        onClick={() => setExpanded((v) => !v)}
+        onClick={() => {
+          if (onToggleExpanded) onToggleExpanded(download.id);
+          else setInternalExpanded((v) => !v);
+        }}
         onKeyDown={(event) => {
           if (event.target !== event.currentTarget) return;
           if (event.key === "Enter" || event.key === " ") {
             event.preventDefault();
-            setExpanded((v) => !v);
+            if (onToggleExpanded) onToggleExpanded(download.id);
+            else setInternalExpanded((v) => !v);
           }
         }}
         aria-expanded={expanded}
