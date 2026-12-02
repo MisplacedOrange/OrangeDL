@@ -225,9 +225,10 @@ impl DownloadManager {
                     DownloadEvent::Full(download) => download,
                 };
 
-                let _ = app_for_events.emit("download-progress", &download);
-
                 match download.status {
+                    DownloadStatus::Queued | DownloadStatus::Downloading => {
+                        let _ = app_for_events.emit("download-progress", &download);
+                    }
                     DownloadStatus::Completed => {
                         let _ = app_for_events.emit("download-finished", &download);
                         if notifications_enabled(&event_pool, &app_for_events).await {
@@ -259,7 +260,6 @@ impl DownloadManager {
                     DownloadStatus::Cancelled | DownloadStatus::Paused => {
                         let _ = app_for_events.emit("download-status", &download);
                     }
-                    _ => {}
                 }
             }
         });
