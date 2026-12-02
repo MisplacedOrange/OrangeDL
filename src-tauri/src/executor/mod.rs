@@ -40,16 +40,20 @@ impl DownloadExecutor {
 
     async fn run(self) {
         loop {
-            self.tick().await;
+            let busy = self.tick().await;
 
-            tokio::select! {
-                _ = self.notify.notified() => {}
-                _ = tokio::time::sleep(Duration::from_secs(5)) => {}
+            if busy {
+                tokio::select! {
+                    _ = self.notify.notified() => {}
+                    _ = tokio::time::sleep(Duration::from_secs(5)) => {}
+                }
+            } else {
+                self.notify.notified().await;
             }
         }
     }
 
-    async fn tick(&self) {
+    async fn tick(&self) -> bool {
         let max_concurrent = database::get_max_concurrent_downloads(&self.pool)
             .await
             .unwrap_or(3) as usize;
@@ -68,18 +72,23 @@ impl DownloadExecutor {
             }
         }
 
-        self.emit_summary().await;
+        self.emit_summary().await
     }
 
-    async fn emit_summary(&self) {
+    async fn emit_summary(&self) -> bool {
         match database::get_executor_summary(&self.pool).await {
             Ok(summary) => {
+                let busy = summary.active > 0 || summary.queued > 0;
                 let tooltip = build_tray_tooltip(&summary);
                 if let Some(tray) = self.app.tray_by_id("main") {
                     let _ = tray.set_tooltip(Some(tooltip.as_str()));
                 }
+                busy
             }
-            Err(e) => eprintln!("OrangeDL executor summary error: {e}"),
+            Err(e) => {
+                eprintln!("OrangeDL executor summary error: {e}");
+                true
+            }
         }
     }
 }
