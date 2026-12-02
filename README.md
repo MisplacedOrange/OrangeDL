@@ -1,7 +1,7 @@
 # OrangeDL
 
 <p align="center">
-  <img src="src/images/OrangeDLBanner.png" alt="OrangeDL Banner" width="100%" />
+  <img src="src/images/OrangeDLBanner.webp" alt="OrangeDL Banner" width="100%" />
 </p>
 
 <p align="center">
