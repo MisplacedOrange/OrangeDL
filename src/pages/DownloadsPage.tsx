@@ -139,7 +139,7 @@ function downloadSourceName(download: Download): string {
   const cached = sourceNameCache.get(download);
   if (cached !== undefined) return cached;
 
-  const name = downloadSourceName(download);
+  const name = sourceName(download.url);
   sourceNameCache.set(download, name);
   return name;
 }
