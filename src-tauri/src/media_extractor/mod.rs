@@ -317,6 +317,8 @@ pub async fn run_ytdlp(
             "--no-playlist",
             "--no-warnings",
             "--newline",
+            "--concurrent-fragments",
+            "8",
             "--progress-template",
             progress_template,
             "--continue",
