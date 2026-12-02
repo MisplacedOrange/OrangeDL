@@ -22,6 +22,7 @@ const SEGMENT_CONNECTIONS: usize = 16;
 const MIN_CHUNK_SIZE: u64 = 1024 * 1024;
 const MAX_CHUNK_SIZE: u64 = 8 * 1024 * 1024;
 const CHUNKS_PER_CONNECTION: u64 = 2;
+const STATE_PERSIST_INTERVAL: usize = 4;
 const STATE_MAGIC: &[u8; 8] = b"ODLSEG01";
 const STATE_HEADER_LEN: usize = 8 + 8 + 8 + 4;
 
@@ -329,6 +330,11 @@ pub(super) async fn download_segmented(
         }
     }
 
+    if interrupted || first_error.is_some() || control.token.is_cancelled() {
+        let state = shared.state.lock().await;
+        persist_state(&shared.state_path, &state).await?;
+    }
+
     if let Some(error) = first_error {
         return Err(error);
     }
@@ -494,20 +500,36 @@ async fn download_chunk(
 }
 
 async fn mark_chunk_completed(shared: &Arc<WorkerShared>, index: usize, len: u64) -> Result<()> {
-    let mut state = shared.state.lock().await;
-    state.mark_completed(index, len);
-    persist_state(&shared.state_path, &state).await
+    let bytes = {
+        let mut state = shared.state.lock().await;
+        state.mark_completed(index, len);
+        if state.completed_chunks % STATE_PERSIST_INTERVAL == 0
+            || state.completed_chunks == state.layout.chunk_count
+        {
+            Some(state.serialize())
+        } else {
+            None
+        }
+    };
+
+    if let Some(bytes) = bytes {
+        persist_state_bytes(&shared.state_path, &bytes).await?;
+    }
+    Ok(())
 }
 
 async fn persist_state(path: &Path, state: &SegmentState) -> Result<()> {
-    let bytes = state.serialize();
+    persist_state_bytes(path, &state.serialize()).await
+}
+
+async fn persist_state_bytes(path: &Path, bytes: &[u8]) -> Result<()> {
     let mut file = OpenOptions::new()
         .create(true)
         .write(true)
         .truncate(true)
         .open(path)
         .await?;
-    file.write_all(&bytes).await?;
+    file.write_all(bytes).await?;
     file.flush().await?;
     Ok(())
 }
