@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2025 MisplacedOrange
 // SPDX-License-Identifier: GPL-3.0-only
 
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { clsx } from "clsx";
 import { AddDownloadModal } from "../components/AddDownloadModal";
 import { VideoDownloadModal } from "../components/VideoDownloadModal";
@@ -437,19 +437,19 @@ export function DownloadsPage({
 
   // --- Handlers --------------------------------------------------------------
 
-  function openWithUrl(url: string) {
+  const openWithUrl = useCallback((url: string) => {
     setDraftUrl(url);
     setModalOpen(true);
-  }
+  }, []);
 
-  function togglePinned(id: string) {
+  const togglePinned = useCallback((id: string) => {
     setPinnedIds((current) => {
       const next = new Set(current);
       if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
     });
-  }
+  }, []);
 
   async function handleDrop(event: React.DragEvent<HTMLDivElement>) {
     event.preventDefault();
