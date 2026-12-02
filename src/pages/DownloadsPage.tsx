@@ -19,6 +19,7 @@ import { formatBytes, formatSpeed } from "../lib/format";
 
 const filenameCollator = new Intl.Collator(undefined, { sensitivity: "base" });
 const createdAtMillisCache = new Map<string, number>();
+const sourceNameCache = new WeakMap<Download, string>();
 
 function createdAtMillis(download: Download): number {
   const cached = createdAtMillisCache.get(download.id);
@@ -131,6 +132,15 @@ function sourceName(url: string): string {
   } catch {
     return "Unknown source";
   }
+}
+
+function downloadSourceName(download: Download): string {
+  const cached = sourceNameCache.get(download);
+  if (cached !== undefined) return cached;
+
+  const name = downloadSourceName(download);
+  sourceNameCache.set(download, name);
+  return name;
 }
 
 function extractUrls(text: string): string[] {
@@ -324,7 +334,7 @@ export function DownloadsPage({
         filter === "all" ||
         (filter === "active" && ["queued", "downloading", "paused"].includes(download.status)) ||
         download.status === filter;
-      const matchesSource = activeSource === "all" || sourceName(download.url) === activeSource;
+      const matchesSource = activeSource === "all" || downloadSourceName(download) === activeSource;
       return matchesSearch && matchesFilter && matchesSource;
     });
     return [...matches].sort((a, b) => {
