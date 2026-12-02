@@ -18,7 +18,7 @@ use url::Url;
 pub(super) const SEGMENTED_MIN_SIZE: u64 = 16 * 1024 * 1024;
 pub(super) const WRITE_BUFFER_SIZE: usize = 64 * 1024;
 
-const SEGMENT_CONNECTIONS: usize = 8;
+const SEGMENT_CONNECTIONS: usize = 16;
 const MIN_CHUNK_SIZE: u64 = 1024 * 1024;
 const MAX_CHUNK_SIZE: u64 = 8 * 1024 * 1024;
 const CHUNKS_PER_CONNECTION: u64 = 4;
