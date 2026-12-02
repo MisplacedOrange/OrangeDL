@@ -353,6 +353,11 @@ pub(super) async fn download_segmented(
 }
 
 async fn run_worker(shared: Arc<WorkerShared>) -> Result<bool> {
+    let mut file = OpenOptions::new()
+        .write(true)
+        .open(&shared.temp_path)
+        .await?;
+
     loop {
         if shared.worker_token.is_cancelled() {
             return Ok(false);
@@ -367,7 +372,7 @@ async fn run_worker(shared: Arc<WorkerShared>) -> Result<bool> {
             continue;
         }
 
-        match download_chunk(Arc::clone(&shared), index).await {
+        match download_chunk(Arc::clone(&shared), &mut file, index).await {
             Ok(true) => {}
             Ok(false) => return Ok(false),
             Err(error) => {
@@ -378,7 +383,11 @@ async fn run_worker(shared: Arc<WorkerShared>) -> Result<bool> {
     }
 }
 
-async fn download_chunk(shared: Arc<WorkerShared>, index: usize) -> Result<bool> {
+async fn download_chunk(
+    shared: Arc<WorkerShared>,
+    file: &mut tokio::fs::File,
+    index: usize,
+) -> Result<bool> {
     let (start, end) = shared.layout.chunk_range(index);
     let expected_len = end - start + 1;
     let mut request = shared
@@ -415,11 +424,6 @@ async fn download_chunk(shared: Arc<WorkerShared>, index: usize) -> Result<bool>
         }
     }
 
-    let file = OpenOptions::new()
-        .write(true)
-        .open(&shared.temp_path)
-        .await?;
-    let mut file = file;
     file.seek(std::io::SeekFrom::Start(start)).await?;
 
     let mut stream = response.bytes_stream();
