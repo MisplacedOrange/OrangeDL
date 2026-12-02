@@ -297,14 +297,16 @@ impl DownloadManager {
     }
 
     pub async fn initialize(&self) -> Result<()> {
-        let auto_resume = database::get_app_settings(&self.pool, &self.app)
-            .await
-            .map(|s| s.auto_resume_interrupted_downloads)
-            .unwrap_or(false);
+        let settings = database::get_app_settings(&self.pool, &self.app).await?;
+        database::reset_interrupted(&self.pool, settings.auto_resume_interrupted_downloads).await?;
+        database::cleanup_history(
+            &self.pool,
+            settings.history_retention_days,
+            settings.history_max_rows,
+        )
+        .await?;
 
-        database::reset_interrupted(&self.pool, auto_resume).await?;
-
-        if auto_resume {
+        if settings.auto_resume_interrupted_downloads {
             self.notify.notify_one();
         }
 
