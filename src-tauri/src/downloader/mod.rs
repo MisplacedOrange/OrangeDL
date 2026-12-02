@@ -1173,7 +1173,16 @@ impl DownloadManager {
 
         let mut response = tokio::select! {
             _ = control.token.cancelled() => return Ok(DownloadExit::Interrupted),
-            response = request.send() => response?,
+            response = tokio::time::timeout(STALL_TIMEOUT, request.send()) => {
+                match response {
+                    Ok(response) => response?,
+                    Err(_) => {
+                        return Err(DownloadError::Config(
+                            "initial response stalled — no headers received".into(),
+                        ));
+                    }
+                }
+            },
         };
         let mut status = response.status();
 
@@ -1222,7 +1231,19 @@ impl DownloadManager {
             if validators_changed {
                 response = tokio::select! {
                     _ = control.token.cancelled() => return Ok(DownloadExit::Interrupted),
-                    response = client.get(download_url.clone()).send() => response?,
+                    response = tokio::time::timeout(
+                        STALL_TIMEOUT,
+                        client.get(download_url.clone()).send(),
+                    ) => {
+                        match response {
+                            Ok(response) => response?,
+                            Err(_) => {
+                                return Err(DownloadError::Config(
+                                    "restart response stalled — no headers received".into(),
+                                ));
+                            }
+                        }
+                    },
                 };
                 status = response.status();
                 if !status.is_success() {
