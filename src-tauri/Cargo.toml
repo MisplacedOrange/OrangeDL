@@ -40,5 +40,5 @@ uuid = { version = "1", features = ["v4"] }
 [profile.release]
 codegen-units = 1
 lto = true
-opt-level = "s"
+opt-level = "z"
 strip = true
