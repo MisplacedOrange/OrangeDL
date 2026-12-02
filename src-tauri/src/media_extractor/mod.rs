@@ -116,12 +116,30 @@ pub async fn check_ytdlp(app: &AppHandle) -> YtDlpStatus {
 }
 
 pub async fn fetch_video_info(url: &str, ytdlp_path: &Path) -> Result<VideoInfo> {
+    // `--print` still performs the same extraction as `--dump-json`, but it
+    // serializes only the fields the UI displays instead of every format,
+    // thumbnail variant, subtitle track, and internal extractor value. Keeping
+    // each JSON-encoded value on one line also makes embedded newlines safe.
     let output = tokio::process::Command::new(ytdlp_path)
         .args([
-            "--dump-json",
             "--no-playlist",
             "--no-warnings",
-            "--quiet",
+            "--print",
+            "%(title)j",
+            "--print",
+            "%(thumbnail)j",
+            "--print",
+            "%(duration)s",
+            "--print",
+            "%(uploader)j",
+            "--print",
+            "%(channel)j",
+            "--print",
+            "%(creator)j",
+            "--print",
+            "%(webpage_url)j",
+            "--print",
+            "%(extractor_key)j",
             "--",
             url,
         ])
@@ -139,29 +157,35 @@ pub async fn fetch_video_info(url: &str, ytdlp_path: &Path) -> Result<VideoInfo>
         return Err(MediaError::Process(msg));
     }
 
-    let text = String::from_utf8_lossy(&output.stdout);
-    let line = text
-        .lines()
-        .next()
-        .ok_or_else(|| MediaError::Parse("empty output".into()))?;
+    parse_printed_video_info(&String::from_utf8_lossy(&output.stdout), url)
+}
 
-    let json: serde_json::Value =
-        serde_json::from_str(line).map_err(|e| MediaError::Parse(e.to_string()))?;
+fn parse_printed_video_info(output: &str, original_url: &str) -> Result<VideoInfo> {
+    let lines: Vec<&str> = output
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .collect();
+    if lines.len() < 8 {
+        return Err(MediaError::Parse("incomplete video metadata output".into()));
+    }
+
+    let json_string = |line: &str| serde_json::from_str::<String>(line).ok();
+    let title = json_string(lines[0]).unwrap_or_else(|| "Video".to_owned());
+    let thumbnail_url = json_string(lines[1]);
+    let duration_secs = lines[2].parse::<f64>().ok().map(|duration| duration as u64);
+    let uploader = json_string(lines[3])
+        .or_else(|| json_string(lines[4]))
+        .or_else(|| json_string(lines[5]));
+    let webpage_url = json_string(lines[6]).unwrap_or_else(|| original_url.to_owned());
+    let extractor = json_string(lines[7]).unwrap_or_else(|| "unknown".to_owned());
 
     Ok(VideoInfo {
-        title: json["title"].as_str().unwrap_or("Video").to_owned(),
-        thumbnail_url: json["thumbnail"].as_str().map(ToOwned::to_owned),
-        duration_secs: json["duration"].as_f64().map(|d| d as u64),
-        uploader: json["uploader"]
-            .as_str()
-            .or_else(|| json["channel"].as_str())
-            .or_else(|| json["creator"].as_str())
-            .map(ToOwned::to_owned),
-        webpage_url: json["webpage_url"].as_str().unwrap_or(url).to_owned(),
-        extractor: json["extractor_key"]
-            .as_str()
-            .unwrap_or("unknown")
-            .to_owned(),
+        title,
+        thumbnail_url,
+        duration_secs,
+        uploader,
+        webpage_url,
+        extractor,
     })
 }
 
@@ -436,6 +460,42 @@ mod tests {
         assert_eq!(parse_sha256_sums("abc123  yt-dlp.exe", "yt-dlp.exe"), None);
         let not_hex = format!("{}  yt-dlp.exe", "z".repeat(64));
         assert_eq!(parse_sha256_sums(&not_hex, "yt-dlp.exe"), None);
+    }
+
+    #[test]
+    fn printed_video_info_parses_json_encoded_lines() {
+        let output = concat!(
+            "\"A title with \\\"quotes\\\" and \\n a newline\"\n",
+            "\"https://example.com/thumb.jpg\"\n",
+            "89.5\n",
+            "NA\n",
+            "\"Channel Name\"\n",
+            "NA\n",
+            "\"https://example.com/watch\"\n",
+            "\"ExampleExtractor\"\n",
+        );
+        let info = parse_printed_video_info(output, "https://fallback.example/").expect("metadata");
+        assert_eq!(info.title, "A title with \"quotes\" and \n a newline");
+        assert_eq!(
+            info.thumbnail_url.as_deref(),
+            Some("https://example.com/thumb.jpg")
+        );
+        assert_eq!(info.duration_secs, Some(89));
+        assert_eq!(info.uploader.as_deref(), Some("Channel Name"));
+        assert_eq!(info.webpage_url, "https://example.com/watch");
+        assert_eq!(info.extractor, "ExampleExtractor");
+    }
+
+    #[test]
+    fn printed_video_info_uses_fallbacks_for_missing_values() {
+        let output = "NA\nNA\nNA\nNA\nNA\nNA\nNA\nNA\n";
+        let info = parse_printed_video_info(output, "https://fallback.example/").expect("metadata");
+        assert_eq!(info.title, "Video");
+        assert_eq!(info.thumbnail_url, None);
+        assert_eq!(info.duration_secs, None);
+        assert_eq!(info.uploader, None);
+        assert_eq!(info.webpage_url, "https://fallback.example/");
+        assert_eq!(info.extractor, "unknown");
     }
 
     #[test]
