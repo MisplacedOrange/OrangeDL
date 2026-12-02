@@ -15,7 +15,7 @@ use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
-pub(super) const SEGMENTED_MIN_SIZE: u64 = 16 * 1024 * 1024;
+pub(super) const SEGMENTED_MIN_SIZE: u64 = 4 * 1024 * 1024;
 pub(super) const WRITE_BUFFER_SIZE: usize = 64 * 1024;
 
 const SEGMENT_CONNECTIONS: usize = 16;
@@ -296,8 +296,9 @@ pub(super) async fn download_segmented(
         if_range,
     });
 
-    let mut handles = Vec::with_capacity(SEGMENT_CONNECTIONS);
-    for _ in 0..SEGMENT_CONNECTIONS {
+    let worker_count = SEGMENT_CONNECTIONS.min(layout.chunk_count);
+    let mut handles = Vec::with_capacity(worker_count);
+    for _ in 0..worker_count {
         let shared = Arc::clone(&shared);
         handles.push(tokio::spawn(async move { run_worker(shared).await }));
     }

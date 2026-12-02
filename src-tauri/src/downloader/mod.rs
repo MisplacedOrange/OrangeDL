@@ -2320,6 +2320,18 @@ mod tests {
         for (label, size, write_delay, request_latency) in [
             (
                 "single",
+                2 * 1024 * 1024_usize,
+                Duration::from_millis(10),
+                Duration::ZERO,
+            ),
+            (
+                "segmented-4mib",
+                4 * 1024 * 1024_usize,
+                Duration::from_millis(10),
+                Duration::ZERO,
+            ),
+            (
+                "segmented-8mib",
                 8 * 1024 * 1024_usize,
                 Duration::from_millis(10),
                 Duration::ZERO,
