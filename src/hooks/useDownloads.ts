@@ -93,36 +93,42 @@ export function useDownloads(pushToast: PushToast) {
     });
   }, []);
 
-  const applyDownloadProgress = useCallback((progress: DownloadProgress) => {
+  const applyDownloadProgress = useCallback((updates: DownloadProgress[]) => {
     setDownloads((current) => {
-      const index = current.findIndex((item) => item.id === progress.id);
-      if (index < 0) return current;
+      let next: Download[] | null = null;
 
-      const previous = current[index];
-      if (
-        previous.totalBytes === progress.totalBytes &&
-        previous.downloadedBytes === progress.downloadedBytes &&
-        previous.progress === progress.progress &&
-        previous.speedBps === progress.speedBps &&
-        previous.etaSeconds === progress.etaSeconds &&
-        previous.status === progress.status &&
-        previous.updatedAt === progress.updatedAt
-      ) {
-        return current;
+      for (const progress of updates) {
+        const rows = next ?? current;
+        const index = rows.findIndex((item) => item.id === progress.id);
+        if (index < 0) continue;
+
+        const previous = rows[index];
+        if (
+          previous.totalBytes === progress.totalBytes &&
+          previous.downloadedBytes === progress.downloadedBytes &&
+          previous.progress === progress.progress &&
+          previous.speedBps === progress.speedBps &&
+          previous.etaSeconds === progress.etaSeconds &&
+          previous.status === progress.status &&
+          previous.updatedAt === progress.updatedAt
+        ) {
+          continue;
+        }
+
+        next ??= [...current];
+        next[index] = {
+          ...previous,
+          totalBytes: progress.totalBytes,
+          downloadedBytes: progress.downloadedBytes,
+          progress: progress.progress,
+          speedBps: progress.speedBps,
+          etaSeconds: progress.etaSeconds,
+          status: progress.status,
+          updatedAt: progress.updatedAt,
+        };
       }
 
-      const next = [...current];
-      next[index] = {
-        ...previous,
-        totalBytes: progress.totalBytes,
-        downloadedBytes: progress.downloadedBytes,
-        progress: progress.progress,
-        speedBps: progress.speedBps,
-        etaSeconds: progress.etaSeconds,
-        status: progress.status,
-        updatedAt: progress.updatedAt,
-      };
-      return next;
+      return next ?? current;
     });
   }, []);
 
@@ -166,8 +172,9 @@ export function useDownloads(pushToast: PushToast) {
     let disposed = false;
 
     void onDownloadProgress((download) => {
-      if ("url" in download) upsertDownload(download);
-      else applyDownloadProgress(download);
+      if (Array.isArray(download)) applyDownloadProgress(download);
+      else if ("url" in download) upsertDownload(download);
+      else applyDownloadProgress([download]);
     }).then((unlisten) => {
       if (disposed) unlisten();
       else unlistenProgress = unlisten;

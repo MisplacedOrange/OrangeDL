@@ -122,9 +122,12 @@ export const orangeApi = {
 // --- Event listeners ---------------------------------------------------------
 
 export function onDownloadProgress(
-  handler: (download: Download | DownloadProgress) => void,
+  handler: (download: Download | DownloadProgress | DownloadProgress[]) => void,
 ): Promise<UnlistenFn> {
-  return listen<Download | DownloadProgress>("download-progress", (event) => handler(event.payload));
+  return listen<Download | DownloadProgress | DownloadProgress[]>(
+    "download-progress",
+    (event) => handler(event.payload),
+  );
 }
 
 export function onDownloadFinished(handler: (download: Download) => void): Promise<UnlistenFn> {

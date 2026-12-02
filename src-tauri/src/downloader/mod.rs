@@ -19,6 +19,7 @@ use reqwest::header::{
 use reqwest::{Client, StatusCode};
 use sha2::{Digest, Sha256};
 use sqlx::SqlitePool;
+use std::collections::HashMap;
 use std::net::{IpAddr, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
@@ -216,16 +217,29 @@ impl DownloadManager {
             use tauri_plugin_notification::NotificationExt;
             use tauri_plugin_opener::OpenerExt;
 
-            while let Some(event) = progress_rx.recv().await {
-                let download = match event {
-                    DownloadEvent::Progress(progress) => {
-                        let _ = app_for_events.emit("download-progress", &progress);
-                        continue;
-                    }
-                    DownloadEvent::Full(download) => download,
-                };
+            let mut pending_progress = HashMap::new();
+            let mut flush_interval =
+                tokio::time::interval(Duration::from_millis(PROGRESS_INTERVAL_MS));
+            flush_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
-                match download.status {
+            loop {
+                tokio::select! {
+                    event = progress_rx.recv() => {
+                        let Some(event) = event else {
+                            break;
+                        };
+                        let download = match event {
+                            DownloadEvent::Progress(progress) => {
+                                pending_progress.insert(progress.id.clone(), progress);
+                                continue;
+                            }
+                            DownloadEvent::Full(download) => {
+                                pending_progress.remove(&download.id);
+                                download
+                            }
+                        };
+
+                        match download.status {
                     DownloadStatus::Queued | DownloadStatus::Downloading => {
                         let _ = app_for_events.emit("download-progress", &download);
                     }
@@ -259,6 +273,14 @@ impl DownloadManager {
                     }
                     DownloadStatus::Cancelled | DownloadStatus::Paused => {
                         let _ = app_for_events.emit("download-status", &download);
+                    }
+                        }
+                    }
+                    _ = flush_interval.tick() => {
+                        if !pending_progress.is_empty() {
+                            let batch: Vec<_> = pending_progress.drain().map(|(_, progress)| progress).collect();
+                            let _ = app_for_events.emit("download-progress", &batch);
+                        }
                     }
                 }
             }
