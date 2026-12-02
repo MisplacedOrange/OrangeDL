@@ -349,7 +349,7 @@ impl DownloadManager {
 
     pub async fn start_download(&self, request: StartDownloadRequest) -> Result<Download> {
         let parsed_url = Url::parse(request.url.trim())?;
-        validate_download_url(&parsed_url)?;
+        validate_download_url_nonblocking(&parsed_url).await?;
 
         let id = Uuid::new_v4().to_string();
         let settings = self.app_settings().await?;
@@ -559,7 +559,7 @@ impl DownloadManager {
 
     pub async fn preflight_check(&self, raw_url: String) -> Result<PreflightResult> {
         let url = Url::parse(raw_url.trim())?;
-        validate_download_url(&url)?;
+        validate_download_url_nonblocking(&url).await?;
 
         let response = tokio::time::timeout(
             Duration::from_secs(15),
@@ -740,7 +740,7 @@ impl DownloadManager {
         request: StartVideoDownloadRequest,
     ) -> Result<Download> {
         let parsed_url = Url::parse(request.url.trim())?;
-        validate_download_url(&parsed_url)?;
+        validate_download_url_nonblocking(&parsed_url).await?;
 
         let id = Uuid::new_v4().to_string();
         let settings = self.app_settings().await?;
@@ -1134,7 +1134,7 @@ impl DownloadManager {
         let destination = PathBuf::from(&download.destination);
         let download_url = Url::parse(&download.url)?;
         if validate_url {
-            validate_download_url(&download_url)?;
+            validate_download_url_nonblocking(&download_url).await?;
         }
 
         if let Some(parent) = temp_path.parent() {
@@ -2139,6 +2139,17 @@ fn absolute_path(path: PathBuf) -> Result<PathBuf> {
             path.display()
         )))
     }
+}
+
+async fn validate_download_url_nonblocking(url: &Url) -> Result<()> {
+    if !matches!(url.host(), Some(Host::Domain(_))) {
+        return validate_download_url(url);
+    }
+
+    let url = url.clone();
+    tokio::task::spawn_blocking(move || validate_download_url(&url))
+        .await
+        .map_err(|error| DownloadError::Config(format!("URL validation task failed: {error}")))?
 }
 
 pub(crate) fn validate_download_url(url: &Url) -> Result<()> {
