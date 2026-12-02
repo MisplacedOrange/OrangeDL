@@ -435,7 +435,17 @@ async fn download_chunk(
                 file.flush().await?;
                 return Ok(false);
             }
-            chunk = stream.next() => chunk,
+            result = tokio::time::timeout(super::STALL_TIMEOUT, stream.next()) => {
+                match result {
+                    Ok(chunk) => chunk,
+                    Err(_) => {
+                        file.flush().await?;
+                        return Err(DownloadError::Config(
+                            "range connection stalled — no data received".into(),
+                        ));
+                    }
+                }
+            }
         };
 
         let Some(chunk) = chunk else {
