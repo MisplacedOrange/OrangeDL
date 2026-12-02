@@ -873,11 +873,13 @@ impl DownloadManager {
 
         // yt-dlp emits progress lines very frequently. Rather than spawning a
         // task (and two DB round-trips) per line — which floods the channel
-        // with unordered writes — funnel raw progress through an unbounded
+        // with unordered writes — funnel raw progress through a bounded
         // channel into a single consumer that coalesces and time-throttles
         // updates, matching the HTTP path's PROGRESS_INTERVAL_MS cadence and
-        // guaranteeing in-order persistence.
-        let (raw_tx, mut raw_rx) = mpsc::unbounded_channel::<media_extractor::YtDlpProgress>();
+        // guaranteeing in-order persistence. Capacity one is enough because
+        // only the newest progress sample is useful; dropping superseded
+        // samples prevents pathological output rates from growing memory.
+        let (raw_tx, mut raw_rx) = mpsc::channel::<media_extractor::YtDlpProgress>(1);
         let consumer = {
             let pool = pool.clone();
             let id = id.clone();
@@ -893,16 +895,16 @@ impl DownloadManager {
                     let id = id.clone();
                     let tx = tx.clone();
                     async move {
-                        let _ = database::update_progress(
+                        if let Ok(Some(download)) = database::update_progress(
                             &pool,
                             &id,
                             prog.downloaded_bytes,
                             prog.total_bytes,
                             prog.speed_bps,
                         )
-                        .await;
-                        if let Ok(Some(d)) = database::get_download(&pool, &id).await {
-                            let _ = tx.send(d);
+                        .await
+                        {
+                            let _ = tx.send(download);
                         }
                     }
                 };
@@ -931,7 +933,7 @@ impl DownloadManager {
             &ytdlp_path,
             &control.token,
             move |prog| {
-                let _ = raw_tx.send(prog);
+                let _ = raw_tx.try_send(prog);
             },
         )
         .await;
