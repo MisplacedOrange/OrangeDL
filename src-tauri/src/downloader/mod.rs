@@ -253,6 +253,7 @@ impl DownloadManager {
             .timeout(Duration::from_secs(60 * 60 * 24))
             .pool_max_idle_per_host(MAX_IDLE_CONNECTIONS_PER_HOST)
             .tcp_nodelay(true)
+            .http1_only()
             .build()
             .expect("reqwest client configuration should be valid");
 
