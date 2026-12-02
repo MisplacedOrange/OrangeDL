@@ -1269,13 +1269,6 @@ impl DownloadManager {
 
         database::set_total_bytes(pool, id, total_bytes).await?;
 
-        let accepts_byte_ranges = status == StatusCode::PARTIAL_CONTENT
-            || response
-                .headers()
-                .get(ACCEPT_RANGES)
-                .and_then(|value| value.to_str().ok())
-                .map(|value| value.eq_ignore_ascii_case("bytes"))
-                .unwrap_or(false);
         let identity_encoded = response
             .headers()
             .get(CONTENT_ENCODING)
@@ -1285,6 +1278,21 @@ impl DownloadManager {
         let remaining_bytes = total_bytes
             .map(|total| total.saturating_sub(downloaded_bytes))
             .unwrap_or(0);
+        let mut accepts_byte_ranges = status == StatusCode::PARTIAL_CONTENT
+            || response
+                .headers()
+                .get(ACCEPT_RANGES)
+                .and_then(|value| value.to_str().ok())
+                .map(|value| value.eq_ignore_ascii_case("bytes"))
+                .unwrap_or(false);
+
+        if !accepts_byte_ranges
+            && identity_encoded
+            && remaining_bytes >= transfer::SEGMENTED_MIN_SIZE
+        {
+            accepts_byte_ranges = probe_range_support(client, response.url()).await;
+        }
+
         let use_segmented = accepts_byte_ranges
             && total_bytes.is_some()
             && identity_encoded
@@ -1292,6 +1300,7 @@ impl DownloadManager {
 
         if use_segmented {
             let total = total_bytes.expect("segmented downloads require a known total");
+            let final_url = response.url().clone();
             drop(response);
 
             let contiguous_prefix_bytes = if segmented_state_exists {
@@ -1307,7 +1316,7 @@ impl DownloadManager {
             ));
             let transfer = transfer::download_segmented(
                 client,
-                &download_url,
+                &final_url,
                 &temp_path,
                 total,
                 contiguous_prefix_bytes,
@@ -1657,6 +1666,18 @@ async fn effective_speed_limit(
             (None, None) => None,
         },
     )
+}
+
+async fn probe_range_support(client: &Client, url: &Url) -> bool {
+    let response = client
+        .get(url.clone())
+        .header(RANGE, "bytes=0-0")
+        .send()
+        .await;
+
+    response
+        .map(|response| response.status() == StatusCode::PARTIAL_CONTENT)
+        .unwrap_or(false)
 }
 
 async fn throttle_if_needed(
@@ -2237,7 +2258,8 @@ mod tests {
     #[tokio::test]
     async fn download_once_uses_parallel_ranges_and_finalizes_exact_file() {
         let data = Arc::new(transfer::tests::test_data(18 * 1024 * 1024 + 123));
-        let (url, server, requests) = transfer::tests::start_range_server(Arc::clone(&data)).await;
+        let (url, server, requests) =
+            transfer::tests::start_range_server_without_accept_header(Arc::clone(&data)).await;
         let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
         database::migrate(&pool).await.unwrap();
 

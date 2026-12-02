@@ -596,10 +596,33 @@ pub(super) mod tests {
         start_range_server_with_timing(data, write_delay, Duration::ZERO).await
     }
 
+    pub(crate) async fn start_range_server_without_accept_header(
+        data: Arc<Vec<u8>>,
+    ) -> (
+        Url,
+        tokio::task::JoinHandle<()>,
+        Arc<std::sync::Mutex<Vec<(u64, u64)>>>,
+    ) {
+        start_range_server_custom(data, Duration::ZERO, Duration::ZERO, false).await
+    }
+
     pub(crate) async fn start_range_server_with_timing(
         data: Arc<Vec<u8>>,
         write_delay: Duration,
         request_latency: Duration,
+    ) -> (
+        Url,
+        tokio::task::JoinHandle<()>,
+        Arc<std::sync::Mutex<Vec<(u64, u64)>>>,
+    ) {
+        start_range_server_custom(data, write_delay, request_latency, true).await
+    }
+
+    async fn start_range_server_custom(
+        data: Arc<Vec<u8>>,
+        write_delay: Duration,
+        request_latency: Duration,
+        advertise_ranges: bool,
     ) -> (
         Url,
         tokio::task::JoinHandle<()>,
@@ -669,8 +692,13 @@ pub(super) mod tests {
                     } else {
                         String::new()
                     };
+                    let accept_ranges = if advertise_ranges {
+                        "accept-ranges: bytes\r\n"
+                    } else {
+                        ""
+                    };
                     let headers = format!(
-                        "HTTP/1.1 {status}\r\ncontent-length: {}\r\naccept-ranges: bytes\r\n{content_range}connection: close\r\n\r\n",
+                        "HTTP/1.1 {status}\r\ncontent-length: {}\r\n{accept_ranges}{content_range}connection: close\r\n\r\n",
                         body.len()
                     );
                     if socket.write_all(headers.as_bytes()).await.is_err() {
