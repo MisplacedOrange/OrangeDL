@@ -685,18 +685,24 @@ impl DownloadManager {
             });
         }
 
+        #[derive(serde::Deserialize)]
+        struct ReleaseResponse {
+            tag_name: Option<String>,
+            html_url: Option<String>,
+        }
+
+        // Decode only the two fields used by the update check. GitHub release
+        // responses include every asset and substantial repository metadata;
+        // materializing them as a `Value` allocates memory the caller never reads.
         let body = response.text().await?;
-        let value: serde_json::Value = serde_json::from_str(&body)
+        let value: ReleaseResponse = serde_json::from_str(&body)
             .map_err(|error| DownloadError::Config(format!("invalid release response: {error}")))?;
         let latest_version = value
-            .get("tag_name")
-            .and_then(|value| value.as_str())
+            .tag_name
+            .as_deref()
             .map(trim_version_prefix)
             .filter(|value| !value.is_empty());
-        let release_url = value
-            .get("html_url")
-            .and_then(|value| value.as_str())
-            .map(ToOwned::to_owned);
+        let release_url = value.html_url;
 
         let update_available = latest_version
             .as_deref()
