@@ -19,7 +19,6 @@ use reqwest::header::{
 use reqwest::{Client, StatusCode};
 use sha2::{Digest, Sha256};
 use sqlx::SqlitePool;
-use std::collections::HashMap;
 use std::net::{IpAddr, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
@@ -217,7 +216,7 @@ impl DownloadManager {
             use tauri_plugin_notification::NotificationExt;
             use tauri_plugin_opener::OpenerExt;
 
-            let mut pending_progress = HashMap::new();
+            let mut pending_progress: Vec<crate::models::DownloadProgress> = Vec::new();
             let mut flush_interval =
                 tokio::time::interval(Duration::from_millis(PROGRESS_INTERVAL_MS));
             flush_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -230,11 +229,18 @@ impl DownloadManager {
                         };
                         let download = match event {
                             DownloadEvent::Progress(progress) => {
-                                pending_progress.insert(progress.id.clone(), progress);
+                                if let Some(existing) = pending_progress
+                                    .iter_mut()
+                                    .find(|pending| pending.id == progress.id)
+                                {
+                                    *existing = progress;
+                                } else {
+                                    pending_progress.push(progress);
+                                }
                                 continue;
                             }
                             DownloadEvent::Full(download) => {
-                                pending_progress.remove(&download.id);
+                                pending_progress.retain(|pending| pending.id != download.id);
                                 download
                             }
                         };
@@ -278,8 +284,8 @@ impl DownloadManager {
                     }
                     _ = flush_interval.tick() => {
                         if !pending_progress.is_empty() {
-                            let batch: Vec<_> = pending_progress.drain().map(|(_, progress)| progress).collect();
-                            let _ = app_for_events.emit("download-progress", &batch);
+                            let _ = app_for_events.emit("download-progress", &pending_progress);
+                            pending_progress.clear();
                         }
                     }
                 }
