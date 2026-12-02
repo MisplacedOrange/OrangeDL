@@ -1,12 +1,13 @@
 // SPDX-FileCopyrightText: 2025 MisplacedOrange
 // SPDX-License-Identifier: GPL-3.0-only
 
+use futures_util::StreamExt;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
-use tokio::io::AsyncBufReadExt;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufWriter};
 use tokio_util::sync::CancellationToken;
 
 pub type Result<T> = std::result::Result<T, MediaError>;
@@ -184,15 +185,6 @@ pub async fn download_ytdlp_binary(app: &AppHandle, client: &Client) -> Result<P
     };
     let url = format!("https://github.com/yt-dlp/yt-dlp/releases/latest/download/{asset_name}");
 
-    let bytes = client
-        .get(&url)
-        .header("User-Agent", "OrangeDL yt-dlp-installer")
-        .send()
-        .await?
-        .error_for_status()?
-        .bytes()
-        .await?;
-
     let expected = fetch_expected_sha256(client, asset_name)
         .await
         .ok_or_else(|| {
@@ -200,17 +192,49 @@ pub async fn download_ytdlp_binary(app: &AppHandle, client: &Client) -> Result<P
                 "could not verify yt-dlp checksum — SHA2-256SUMS file unavailable".to_owned(),
             )
         })?;
-    let actual = hex::encode(Sha256::digest(&bytes));
+
+    let response = client
+        .get(&url)
+        .header("User-Agent", "OrangeDL yt-dlp-installer")
+        .send()
+        .await?
+        .error_for_status()?;
+
+    // Write to a temp path and rename so an interrupted download can never
+    // leave a truncated binary at the final location. Stream and hash in one
+    // pass rather than buffering the whole installer in memory.
+    let temp_path = ytdlp_dir.join(format!("{asset_name}.download"));
+    let actual_result: Result<String> = async {
+        let file = tokio::fs::File::create(&temp_path).await?;
+        let mut file = BufWriter::with_capacity(64 * 1024, file);
+        let mut hasher = Sha256::new();
+        let mut stream = response.bytes_stream();
+
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk?;
+            hasher.update(&chunk);
+            file.write_all(&chunk).await?;
+        }
+        file.flush().await?;
+
+        Ok::<String, MediaError>(hex::encode(hasher.finalize()))
+    }
+    .await;
+
+    let actual = match actual_result {
+        Ok(actual) => actual,
+        Err(error) => {
+            let _ = tokio::fs::remove_file(&temp_path).await;
+            return Err(error);
+        }
+    };
+
     if actual != expected {
+        let _ = tokio::fs::remove_file(&temp_path).await;
         return Err(MediaError::App(format!(
             "yt-dlp download failed checksum verification (expected {expected}, got {actual})"
         )));
     }
-
-    // Write to a temp path and rename so an interrupted download can never
-    // leave a truncated binary at the final location.
-    let temp_path = ytdlp_dir.join(format!("{asset_name}.download"));
-    tokio::fs::write(&temp_path, &bytes).await?;
 
     #[cfg(unix)]
     {
