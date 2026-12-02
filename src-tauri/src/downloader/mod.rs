@@ -1747,11 +1747,13 @@ async fn effective_speed_limit(
 }
 
 async fn probe_range_support(client: &Client, url: &Url) -> bool {
-    let response = client
-        .get(url.clone())
-        .header(RANGE, "bytes=0-0")
-        .send()
-        .await;
+    let response = tokio::time::timeout(
+        STALL_TIMEOUT,
+        client.get(url.clone()).header(RANGE, "bytes=0-0").send(),
+    )
+    .await
+    .ok()
+    .and_then(|response| response.ok());
 
     response
         .map(|response| response.status() == StatusCode::PARTIAL_CONTENT)
