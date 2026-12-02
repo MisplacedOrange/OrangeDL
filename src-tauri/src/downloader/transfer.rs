@@ -21,7 +21,7 @@ pub(super) const WRITE_BUFFER_SIZE: usize = 64 * 1024;
 const SEGMENT_CONNECTIONS: usize = 16;
 const MIN_CHUNK_SIZE: u64 = 1024 * 1024;
 const MAX_CHUNK_SIZE: u64 = 8 * 1024 * 1024;
-const CHUNKS_PER_CONNECTION: u64 = 4;
+const CHUNKS_PER_CONNECTION: u64 = 2;
 const STATE_MAGIC: &[u8; 8] = b"ODLSEG01";
 const STATE_HEADER_LEN: usize = 8 + 8 + 8 + 4;
 
@@ -582,12 +582,24 @@ pub(super) mod tests {
         tokio::task::JoinHandle<()>,
         Arc<std::sync::Mutex<Vec<(u64, u64)>>>,
     ) {
-        start_range_server_with_delay(data, Duration::ZERO).await
+        start_range_server_with_timing(data, Duration::ZERO, Duration::ZERO).await
     }
 
     pub(crate) async fn start_range_server_with_delay(
         data: Arc<Vec<u8>>,
         write_delay: Duration,
+    ) -> (
+        Url,
+        tokio::task::JoinHandle<()>,
+        Arc<std::sync::Mutex<Vec<(u64, u64)>>>,
+    ) {
+        start_range_server_with_timing(data, write_delay, Duration::ZERO).await
+    }
+
+    pub(crate) async fn start_range_server_with_timing(
+        data: Arc<Vec<u8>>,
+        write_delay: Duration,
+        request_latency: Duration,
     ) -> (
         Url,
         tokio::task::JoinHandle<()>,
@@ -640,6 +652,10 @@ pub(super) mod tests {
                         .unwrap_or((0, data.len() as u64 - 1, false));
                     if partial {
                         requests.lock().unwrap().push((start, end));
+                    }
+
+                    if request_latency > Duration::ZERO {
+                        tokio::time::sleep(request_latency).await;
                     }
 
                     let body = &data[start as usize..=end as usize];

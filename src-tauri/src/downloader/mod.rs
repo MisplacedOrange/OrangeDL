@@ -2295,14 +2295,31 @@ mod tests {
     #[tokio::test]
     #[ignore = "manual empirical benchmark; run with --ignored --nocapture"]
     async fn benchmark_single_vs_segmented_download_once() {
-        for (label, size) in [
-            ("single", 8 * 1024 * 1024_usize),
-            ("segmented", 64 * 1024 * 1024_usize),
+        for (label, size, write_delay, request_latency) in [
+            (
+                "single",
+                8 * 1024 * 1024_usize,
+                Duration::from_millis(10),
+                Duration::ZERO,
+            ),
+            (
+                "segmented",
+                64 * 1024 * 1024_usize,
+                Duration::from_millis(10),
+                Duration::ZERO,
+            ),
+            (
+                "segmented-25ms-latency",
+                64 * 1024 * 1024_usize,
+                Duration::from_millis(1),
+                Duration::from_millis(25),
+            ),
         ] {
             let data = Arc::new(transfer::tests::test_data(size));
-            let (url, server, _) = transfer::tests::start_range_server_with_delay(
+            let (url, server, _) = transfer::tests::start_range_server_with_timing(
                 Arc::clone(&data),
-                Duration::from_millis(10),
+                write_delay,
+                request_latency,
             )
             .await;
             let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
