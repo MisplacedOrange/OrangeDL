@@ -301,7 +301,10 @@
 }
 
 .download-table-body.is-virtual {
-  gap: 8px;
+  display: block;
+  position: relative;
+  padding-top: 0;
+  padding-bottom: 0;
 }
 
 .download-table.is-compact .download-table-body {

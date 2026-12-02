@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2025 MisplacedOrange
 // SPDX-License-Identifier: GPL-3.0-only
 
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import { clsx } from "clsx";
 import { AddDownloadModal } from "../components/AddDownloadModal";
 import { VideoDownloadModal } from "../components/VideoDownloadModal";
@@ -16,6 +17,29 @@ import type {
   UpdateDownloadOptionsRequest,
 } from "../lib/types";
 import { formatBytes, formatSpeed } from "../lib/format";
+
+const filenameCollator = new Intl.Collator(undefined, { sensitivity: "base" });
+const createdAtMillisCache = new Map<string, number>();
+const sourceNameCache = new WeakMap<Download, string>();
+
+function createdAtMillis(download: Download): number {
+  const cached = createdAtMillisCache.get(download.id);
+  if (cached !== undefined) return cached;
+
+  const parsed = Date.parse(download.createdAt);
+  const value = Number.isNaN(parsed) ? 0 : parsed;
+  createdAtMillisCache.set(download.id, value);
+  return value;
+}
+
+function pruneCreatedAtMillisCache(downloads: Download[]) {
+  if (createdAtMillisCache.size <= downloads.length + 128) return;
+
+  const liveIds = new Set(downloads.map((download) => download.id));
+  for (const id of createdAtMillisCache.keys()) {
+    if (!liveIds.has(id)) createdAtMillisCache.delete(id);
+  }
+}
 
 interface DownloadsPageProps {
   downloads: Download[];
@@ -109,6 +133,15 @@ function sourceName(url: string): string {
   } catch {
     return "Unknown source";
   }
+}
+
+function downloadSourceName(download: Download): string {
+  const cached = sourceNameCache.get(download);
+  if (cached !== undefined) return cached;
+
+  const name = sourceName(download.url);
+  sourceNameCache.set(download, name);
+  return name;
 }
 
 function extractUrls(text: string): string[] {
@@ -237,12 +270,14 @@ export function DownloadsPage({
   const [source, setSource] = useState("all");
   const [compact, setCompact] = useState(storedCompactMode);
   const [pinnedIds, setPinnedIds] = useState<Set<string>>(storedPinnedIds);
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
   const [dragActive, setDragActive] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [online, setOnline] = useState(() => navigator.onLine);
   const searchRef = useRef<HTMLInputElement>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const tableRef = useRef<HTMLDivElement>(null);
 
   // --- Derived state ---------------------------------------------------------
 
@@ -283,7 +318,7 @@ export function DownloadsPage({
     }
     return [...counts]
       .map(([name, count]) => ({ name, count }))
-      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+      .sort((a, b) => filenameCollator.compare(a.name, b.name));
   }, [downloads]);
   const activeSource =
     source === "all" || sourceOptions.some((option) => option.name === source)
@@ -291,6 +326,7 @@ export function DownloadsPage({
       : "all";
 
   const visibleDownloads = useMemo(() => {
+    pruneCreatedAtMillisCache(downloads);
     const needle = deferredSearch.trim().toLowerCase();
     const matches = downloads.filter((download) => {
       const matchesSearch =
@@ -301,19 +337,30 @@ export function DownloadsPage({
         filter === "all" ||
         (filter === "active" && ["queued", "downloading", "paused"].includes(download.status)) ||
         download.status === filter;
-      const matchesSource = activeSource === "all" || sourceName(download.url) === activeSource;
+      const matchesSource = activeSource === "all" || downloadSourceName(download) === activeSource;
       return matchesSearch && matchesFilter && matchesSource;
     });
     return [...matches].sort((a, b) => {
       const pinnedOrder = Number(pinnedIds.has(b.id)) - Number(pinnedIds.has(a.id));
       if (pinnedOrder !== 0) return pinnedOrder;
-      if (sort === "oldest") return Date.parse(a.createdAt) - Date.parse(b.createdAt);
-      if (sort === "name") return a.fileName.localeCompare(b.fileName, undefined, { sensitivity: "base" });
+      if (sort === "oldest") return createdAtMillis(a) - createdAtMillis(b);
+      if (sort === "name") return filenameCollator.compare(a.fileName, b.fileName);
       if (sort === "size") return (b.totalBytes ?? -1) - (a.totalBytes ?? -1);
       if (sort === "progress") return b.progress - a.progress;
-      return Date.parse(b.createdAt) - Date.parse(a.createdAt);
+      return createdAtMillis(b) - createdAtMillis(a);
     });
   }, [activeSource, downloads, filter, deferredSearch, pinnedIds, sort]);
+
+  const useVirtualRows = visibleDownloads.length >= 50;
+  const rowGap = compact ? 2 : 8;
+  const rowVirtualizer = useVirtualizer({
+    count: useVirtualRows ? visibleDownloads.length : 0,
+    getScrollElement: () => tableRef.current,
+    estimateSize: () => (compact ? 48 : 70),
+    getItemKey: (index) => visibleDownloads[index]?.id ?? index,
+    overscan: 8,
+    scrollMargin: 31,
+  });
 
   const filterCounts = useMemo(() => {
     let active = 0;
@@ -414,19 +461,28 @@ export function DownloadsPage({
 
   // --- Handlers --------------------------------------------------------------
 
-  function openWithUrl(url: string) {
+  const openWithUrl = useCallback((url: string) => {
     setDraftUrl(url);
     setModalOpen(true);
-  }
+  }, []);
 
-  function togglePinned(id: string) {
+  const togglePinned = useCallback((id: string) => {
     setPinnedIds((current) => {
       const next = new Set(current);
       if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
     });
-  }
+  }, []);
+
+  const toggleExpanded = useCallback((id: string) => {
+    setExpandedIds((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
 
   async function handleDrop(event: React.DragEvent<HTMLDivElement>) {
     event.preventDefault();
@@ -467,6 +523,30 @@ export function DownloadsPage({
   const hasFailed = summary.failed > 0;
   const hasCompleted = summary.completed > 0;
   const hasCancelled = downloads.some((d) => d.status === "cancelled");
+
+  function renderDownloadCard(download: Download) {
+    return (
+      <DownloadCard
+        key={download.id}
+        download={download}
+        pinned={pinnedIds.has(download.id)}
+        expanded={expandedIds.has(download.id)}
+        onTogglePinned={togglePinned}
+        onToggleExpanded={toggleExpanded}
+        onDownloadAgain={openWithUrl}
+        onPause={onPauseDownload}
+        onResume={onResumeDownload}
+        onCancel={onCancelDownload}
+        onDelete={onDeleteDownload}
+        onUpdateOptions={onUpdateDownloadOptions}
+        onVerifyChecksum={onVerifyDownloadChecksum}
+        onOpenFile={onOpenFile}
+        onRevealInExplorer={onRevealInExplorer}
+        onMove={onMoveDownload}
+        onRename={onRenameDownload}
+      />
+    );
+  }
 
   return (
     <div
@@ -673,7 +753,7 @@ export function DownloadsPage({
         </div>
       ) : null}
 
-      <div className={clsx("download-table min-h-0 flex-1 overflow-auto", compact && "is-compact")}>
+      <div ref={tableRef} className={clsx("download-table min-h-0 flex-1 overflow-auto", compact && "is-compact")}>
         <div className="download-table-header">
           <span>Name</span>
           <span>Size</span>
@@ -690,26 +770,33 @@ export function DownloadsPage({
             ))}
           </div>
         ) : visibleDownloads.length > 0 ? (
-          <div className="download-table-body">
-            {visibleDownloads.map((download) => (
-              <DownloadCard
-                key={download.id}
-                download={download}
-                pinned={pinnedIds.has(download.id)}
-                onTogglePinned={togglePinned}
-                onDownloadAgain={openWithUrl}
-                onPause={onPauseDownload}
-                onResume={onResumeDownload}
-                onCancel={onCancelDownload}
-                onDelete={onDeleteDownload}
-                onUpdateOptions={onUpdateDownloadOptions}
-                onVerifyChecksum={onVerifyDownloadChecksum}
-                onOpenFile={onOpenFile}
-                onRevealInExplorer={onRevealInExplorer}
-                onMove={onMoveDownload}
-                onRename={onRenameDownload}
-              />
-            ))}
+          <div
+            className={clsx("download-table-body", useVirtualRows && "is-virtual")}
+            style={useVirtualRows ? { height: `${rowVirtualizer.getTotalSize()}px` } : undefined}
+          >
+            {useVirtualRows
+              ? rowVirtualizer.getVirtualItems().map((virtualRow) => {
+                  const download = visibleDownloads[virtualRow.index];
+                  return (
+                    <div
+                      key={virtualRow.key}
+                      data-index={virtualRow.index}
+                      ref={rowVirtualizer.measureElement}
+                      style={{
+                        position: "absolute",
+                        top: 0,
+                        left: 0,
+                        width: "100%",
+                        boxSizing: "border-box",
+                        paddingBottom: rowGap,
+                        transform: `translateY(${virtualRow.start - rowVirtualizer.options.scrollMargin}px)`,
+                      }}
+                    >
+                      {renderDownloadCard(download)}
+                    </div>
+                  );
+                })
+              : visibleDownloads.map(renderDownloadCard)}
           </div>
         ) : (
           <button type="button" onClick={() => setModalOpen(true)} className="empty-download-state">

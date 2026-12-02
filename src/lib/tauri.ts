@@ -8,6 +8,7 @@ import type {
   AppSettings,
   ChecksumResult,
   Download,
+  DownloadProgress,
   PreflightResult,
   StartDownloadRequest,
   StartVideoDownloadRequest,
@@ -120,8 +121,13 @@ export const orangeApi = {
 
 // --- Event listeners ---------------------------------------------------------
 
-export function onDownloadProgress(handler: (download: Download) => void): Promise<UnlistenFn> {
-  return listen<Download>("download-progress", (event) => handler(event.payload));
+export function onDownloadProgress(
+  handler: (download: Download | DownloadProgress | DownloadProgress[]) => void,
+): Promise<UnlistenFn> {
+  return listen<Download | DownloadProgress | DownloadProgress[]>(
+    "download-progress",
+    (event) => handler(event.payload),
+  );
 }
 
 export function onDownloadFinished(handler: (download: Download) => void): Promise<UnlistenFn> {

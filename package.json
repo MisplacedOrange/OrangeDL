@@ -17,10 +17,8 @@
     "tauri": "tauri"
   },
   "dependencies": {
+    "@tanstack/react-virtual": "3.14.31",
     "@tauri-apps/api": "^2.12.5",
-    "@tauri-apps/plugin-deep-link": "^2.6.3",
-    "@tauri-apps/plugin-dialog": "^2.8.4",
-    "@tauri-apps/plugin-opener": "^2.7.3",
     "clsx": "^2.1.1",
     "react": "^19.2.8",
     "react-dom": "^19.3.1"

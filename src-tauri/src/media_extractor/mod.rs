@@ -1,12 +1,13 @@
 // SPDX-FileCopyrightText: 2025 MisplacedOrange
 // SPDX-License-Identifier: GPL-3.0-only
 
+use futures_util::StreamExt;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
-use tokio::io::AsyncBufReadExt;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufWriter};
 use tokio_util::sync::CancellationToken;
 
 pub type Result<T> = std::result::Result<T, MediaError>;
@@ -116,12 +117,30 @@ pub async fn check_ytdlp(app: &AppHandle) -> YtDlpStatus {
 }
 
 pub async fn fetch_video_info(url: &str, ytdlp_path: &Path) -> Result<VideoInfo> {
+    // `--print` still performs the same extraction as `--dump-json`, but it
+    // serializes only the fields the UI displays instead of every format,
+    // thumbnail variant, subtitle track, and internal extractor value. Keeping
+    // each JSON-encoded value on one line also makes embedded newlines safe.
     let output = tokio::process::Command::new(ytdlp_path)
         .args([
-            "--dump-json",
             "--no-playlist",
             "--no-warnings",
-            "--quiet",
+            "--print",
+            "%(title)j",
+            "--print",
+            "%(thumbnail)j",
+            "--print",
+            "%(duration)s",
+            "--print",
+            "%(uploader)j",
+            "--print",
+            "%(channel)j",
+            "--print",
+            "%(creator)j",
+            "--print",
+            "%(webpage_url)j",
+            "--print",
+            "%(extractor_key)j",
             "--",
             url,
         ])
@@ -139,29 +158,35 @@ pub async fn fetch_video_info(url: &str, ytdlp_path: &Path) -> Result<VideoInfo>
         return Err(MediaError::Process(msg));
     }
 
-    let text = String::from_utf8_lossy(&output.stdout);
-    let line = text
-        .lines()
-        .next()
-        .ok_or_else(|| MediaError::Parse("empty output".into()))?;
+    parse_printed_video_info(&String::from_utf8_lossy(&output.stdout), url)
+}
 
-    let json: serde_json::Value =
-        serde_json::from_str(line).map_err(|e| MediaError::Parse(e.to_string()))?;
+fn parse_printed_video_info(output: &str, original_url: &str) -> Result<VideoInfo> {
+    let lines: Vec<&str> = output
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .collect();
+    if lines.len() < 8 {
+        return Err(MediaError::Parse("incomplete video metadata output".into()));
+    }
+
+    let json_string = |line: &str| serde_json::from_str::<String>(line).ok();
+    let title = json_string(lines[0]).unwrap_or_else(|| "Video".to_owned());
+    let thumbnail_url = json_string(lines[1]);
+    let duration_secs = lines[2].parse::<f64>().ok().map(|duration| duration as u64);
+    let uploader = json_string(lines[3])
+        .or_else(|| json_string(lines[4]))
+        .or_else(|| json_string(lines[5]));
+    let webpage_url = json_string(lines[6]).unwrap_or_else(|| original_url.to_owned());
+    let extractor = json_string(lines[7]).unwrap_or_else(|| "unknown".to_owned());
 
     Ok(VideoInfo {
-        title: json["title"].as_str().unwrap_or("Video").to_owned(),
-        thumbnail_url: json["thumbnail"].as_str().map(ToOwned::to_owned),
-        duration_secs: json["duration"].as_f64().map(|d| d as u64),
-        uploader: json["uploader"]
-            .as_str()
-            .or_else(|| json["channel"].as_str())
-            .or_else(|| json["creator"].as_str())
-            .map(ToOwned::to_owned),
-        webpage_url: json["webpage_url"].as_str().unwrap_or(url).to_owned(),
-        extractor: json["extractor_key"]
-            .as_str()
-            .unwrap_or("unknown")
-            .to_owned(),
+        title,
+        thumbnail_url,
+        duration_secs,
+        uploader,
+        webpage_url,
+        extractor,
     })
 }
 
@@ -184,15 +209,6 @@ pub async fn download_ytdlp_binary(app: &AppHandle, client: &Client) -> Result<P
     };
     let url = format!("https://github.com/yt-dlp/yt-dlp/releases/latest/download/{asset_name}");
 
-    let bytes = client
-        .get(&url)
-        .header("User-Agent", "OrangeDL yt-dlp-installer")
-        .send()
-        .await?
-        .error_for_status()?
-        .bytes()
-        .await?;
-
     let expected = fetch_expected_sha256(client, asset_name)
         .await
         .ok_or_else(|| {
@@ -200,17 +216,49 @@ pub async fn download_ytdlp_binary(app: &AppHandle, client: &Client) -> Result<P
                 "could not verify yt-dlp checksum — SHA2-256SUMS file unavailable".to_owned(),
             )
         })?;
-    let actual = hex::encode(Sha256::digest(&bytes));
+
+    let response = client
+        .get(&url)
+        .header("User-Agent", "OrangeDL yt-dlp-installer")
+        .send()
+        .await?
+        .error_for_status()?;
+
+    // Write to a temp path and rename so an interrupted download can never
+    // leave a truncated binary at the final location. Stream and hash in one
+    // pass rather than buffering the whole installer in memory.
+    let temp_path = ytdlp_dir.join(format!("{asset_name}.download"));
+    let actual_result: Result<String> = async {
+        let file = tokio::fs::File::create(&temp_path).await?;
+        let mut file = BufWriter::with_capacity(64 * 1024, file);
+        let mut hasher = Sha256::new();
+        let mut stream = response.bytes_stream();
+
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk?;
+            hasher.update(&chunk);
+            file.write_all(&chunk).await?;
+        }
+        file.flush().await?;
+
+        Ok::<String, MediaError>(hex::encode(hasher.finalize()))
+    }
+    .await;
+
+    let actual = match actual_result {
+        Ok(actual) => actual,
+        Err(error) => {
+            let _ = tokio::fs::remove_file(&temp_path).await;
+            return Err(error);
+        }
+    };
+
     if actual != expected {
+        let _ = tokio::fs::remove_file(&temp_path).await;
         return Err(MediaError::App(format!(
             "yt-dlp download failed checksum verification (expected {expected}, got {actual})"
         )));
     }
-
-    // Write to a temp path and rename so an interrupted download can never
-    // leave a truncated binary at the final location.
-    let temp_path = ytdlp_dir.join(format!("{asset_name}.download"));
-    tokio::fs::write(&temp_path, &bytes).await?;
 
     #[cfg(unix)]
     {
@@ -317,6 +365,8 @@ pub async fn run_ytdlp(
             "--no-playlist",
             "--no-warnings",
             "--newline",
+            "--concurrent-fragments",
+            "32",
             "--progress-template",
             progress_template,
             "--continue",
@@ -436,6 +486,42 @@ mod tests {
         assert_eq!(parse_sha256_sums("abc123  yt-dlp.exe", "yt-dlp.exe"), None);
         let not_hex = format!("{}  yt-dlp.exe", "z".repeat(64));
         assert_eq!(parse_sha256_sums(&not_hex, "yt-dlp.exe"), None);
+    }
+
+    #[test]
+    fn printed_video_info_parses_json_encoded_lines() {
+        let output = concat!(
+            "\"A title with \\\"quotes\\\" and \\n a newline\"\n",
+            "\"https://example.com/thumb.jpg\"\n",
+            "89.5\n",
+            "NA\n",
+            "\"Channel Name\"\n",
+            "NA\n",
+            "\"https://example.com/watch\"\n",
+            "\"ExampleExtractor\"\n",
+        );
+        let info = parse_printed_video_info(output, "https://fallback.example/").expect("metadata");
+        assert_eq!(info.title, "A title with \"quotes\" and \n a newline");
+        assert_eq!(
+            info.thumbnail_url.as_deref(),
+            Some("https://example.com/thumb.jpg")
+        );
+        assert_eq!(info.duration_secs, Some(89));
+        assert_eq!(info.uploader.as_deref(), Some("Channel Name"));
+        assert_eq!(info.webpage_url, "https://example.com/watch");
+        assert_eq!(info.extractor, "ExampleExtractor");
+    }
+
+    #[test]
+    fn printed_video_info_uses_fallbacks_for_missing_values() {
+        let output = "NA\nNA\nNA\nNA\nNA\nNA\nNA\nNA\n";
+        let info = parse_printed_video_info(output, "https://fallback.example/").expect("metadata");
+        assert_eq!(info.title, "Video");
+        assert_eq!(info.thumbnail_url, None);
+        assert_eq!(info.duration_secs, None);
+        assert_eq!(info.uploader, None);
+        assert_eq!(info.webpage_url, "https://fallback.example/");
+        assert_eq!(info.extractor, "unknown");
     }
 
     #[test]

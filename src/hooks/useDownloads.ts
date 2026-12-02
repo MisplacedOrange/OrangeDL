@@ -15,6 +15,7 @@ import type {
   AppSettings,
   ChecksumResult,
   Download,
+  DownloadProgress,
   DownloadSummary,
   StartDownloadRequest,
   StartVideoDownloadRequest,
@@ -92,6 +93,45 @@ export function useDownloads(pushToast: PushToast) {
     });
   }, []);
 
+  const applyDownloadProgress = useCallback((updates: DownloadProgress[]) => {
+    setDownloads((current) => {
+      let next: Download[] | null = null;
+
+      for (const progress of updates) {
+        const rows = next ?? current;
+        const index = rows.findIndex((item) => item.id === progress.id);
+        if (index < 0) continue;
+
+        const previous = rows[index];
+        if (
+          previous.totalBytes === progress.totalBytes &&
+          previous.downloadedBytes === progress.downloadedBytes &&
+          previous.progress === progress.progress &&
+          previous.speedBps === progress.speedBps &&
+          previous.etaSeconds === progress.etaSeconds &&
+          previous.status === progress.status &&
+          previous.updatedAt === progress.updatedAt
+        ) {
+          continue;
+        }
+
+        next ??= [...current];
+        next[index] = {
+          ...previous,
+          totalBytes: progress.totalBytes,
+          downloadedBytes: progress.downloadedBytes,
+          progress: progress.progress,
+          speedBps: progress.speedBps,
+          etaSeconds: progress.etaSeconds,
+          status: progress.status,
+          updatedAt: progress.updatedAt,
+        };
+      }
+
+      return next ?? current;
+    });
+  }, []);
+
   const removeDownloads = useCallback((ids: string[]) => {
     const idSet = new Set(ids);
     setDownloads((current) => current.filter((d) => !idSet.has(d.id)));
@@ -132,7 +172,9 @@ export function useDownloads(pushToast: PushToast) {
     let disposed = false;
 
     void onDownloadProgress((download) => {
-      upsertDownload(download);
+      if (Array.isArray(download)) applyDownloadProgress(download);
+      else if ("url" in download) upsertDownload(download);
+      else applyDownloadProgress([download]);
     }).then((unlisten) => {
       if (disposed) unlisten();
       else unlistenProgress = unlisten;

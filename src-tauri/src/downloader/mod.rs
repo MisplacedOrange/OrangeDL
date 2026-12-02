@@ -1,30 +1,32 @@
 // SPDX-FileCopyrightText: 2025 MisplacedOrange
 // SPDX-License-Identifier: GPL-3.0-only
 
+mod transfer;
+
 use crate::database;
 use crate::media_extractor;
 use crate::models::{
     AppSettings, ChecksumResult, Download, DownloadStatus, PreflightResult, StartDownloadRequest,
     StartVideoDownloadRequest, UpdateCheckResult, UpdateDownloadOptionsRequest,
 };
-use dashmap::DashMap;
 use futures_util::StreamExt;
 use reqwest::header::HeaderMap;
 use reqwest::header::{
-    ACCEPT_RANGES, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, ETAG,
-    LAST_MODIFIED, RANGE,
+    ACCEPT_RANGES, CONTENT_DISPOSITION, CONTENT_ENCODING, CONTENT_LENGTH, CONTENT_RANGE,
+    CONTENT_TYPE, ETAG, LAST_MODIFIED, RANGE,
 };
 use reqwest::{Client, StatusCode};
 use sha2::{Digest, Sha256};
 use sqlx::SqlitePool;
+use std::collections::HashMap;
 use std::net::{IpAddr, ToSocketAddrs};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
+use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
 use tokio::fs::OpenOptions;
-use tokio::io::{AsyncReadExt, AsyncWriteExt, BufWriter};
+use tokio::io::{AsyncWriteExt, BufWriter};
 use tokio::sync::{mpsc, Notify};
 use tokio_util::sync::CancellationToken;
 use url::{Host, Url};
@@ -33,9 +35,16 @@ use uuid::Uuid;
 pub type Result<T> = std::result::Result<T, DownloadError>;
 
 const MAX_RETRIES: usize = 3;
+const PROGRESS_EVENT_CAPACITY: usize = 256;
+
+enum DownloadEvent {
+    Full(Download),
+    Progress(crate::models::DownloadProgress),
+}
+
+type ProgressSender = mpsc::Sender<DownloadEvent>;
 const MAX_REDIRECTS: usize = 10;
 const MAX_IDLE_CONNECTIONS_PER_HOST: usize = 8;
-const WRITE_BUFFER_SIZE: usize = 1024 * 1024;
 const PROGRESS_INTERVAL_MS: u64 = 750;
 const STALL_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_FILE_NAME_CHARS: usize = 180;
@@ -168,18 +177,19 @@ struct RunningDownload {
 /// intentionally off. Without this, a panicking download task would leave a
 /// stale entry that permanently blocks resume and consumes a concurrency slot.
 struct TaskCleanup {
-    tasks: Arc<DashMap<String, RunningDownload>>,
+    tasks: Arc<RwLock<HashMap<String, RunningDownload>>>,
     id: String,
     notify: Arc<Notify>,
 }
 
 impl Drop for TaskCleanup {
     fn drop(&mut self) {
-        self.tasks.remove(&self.id);
+        self.tasks.write().unwrap().remove(&self.id);
         self.notify.notify_one();
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DownloadExit {
     Completed,
     Interrupted,
@@ -189,14 +199,15 @@ pub struct DownloadManager {
     app: AppHandle,
     pool: SqlitePool,
     client: Client,
-    tasks: Arc<DashMap<String, RunningDownload>>,
-    progress_tx: mpsc::UnboundedSender<Download>,
+    tasks: Arc<RwLock<HashMap<String, RunningDownload>>>,
+    progress_tx: ProgressSender,
     notify: Arc<Notify>,
 }
 
 impl DownloadManager {
     pub fn new(app: AppHandle, pool: SqlitePool) -> Self {
-        let (progress_tx, mut progress_rx) = mpsc::unbounded_channel::<Download>();
+        let (progress_tx, mut progress_rx) =
+            mpsc::channel::<DownloadEvent>(PROGRESS_EVENT_CAPACITY);
         let app_for_events = app.clone();
         let event_pool = pool.clone();
 
@@ -205,10 +216,39 @@ impl DownloadManager {
             use tauri_plugin_notification::NotificationExt;
             use tauri_plugin_opener::OpenerExt;
 
-            while let Some(download) = progress_rx.recv().await {
-                let _ = app_for_events.emit("download-progress", &download);
+            let mut pending_progress: Vec<crate::models::DownloadProgress> = Vec::new();
+            let mut flush_interval =
+                tokio::time::interval(Duration::from_millis(PROGRESS_INTERVAL_MS));
+            flush_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
-                match download.status {
+            loop {
+                tokio::select! {
+                    event = progress_rx.recv() => {
+                        let Some(event) = event else {
+                            break;
+                        };
+                        let download = match event {
+                            DownloadEvent::Progress(progress) => {
+                                if let Some(existing) = pending_progress
+                                    .iter_mut()
+                                    .find(|pending| pending.id == progress.id)
+                                {
+                                    *existing = progress;
+                                } else {
+                                    pending_progress.push(progress);
+                                }
+                                continue;
+                            }
+                            DownloadEvent::Full(download) => {
+                                pending_progress.retain(|pending| pending.id != download.id);
+                                download
+                            }
+                        };
+
+                        match download.status {
+                    DownloadStatus::Queued | DownloadStatus::Downloading => {
+                        let _ = app_for_events.emit("download-progress", &download);
+                    }
                     DownloadStatus::Completed => {
                         let _ = app_for_events.emit("download-finished", &download);
                         if notifications_enabled(&event_pool, &app_for_events).await {
@@ -240,7 +280,14 @@ impl DownloadManager {
                     DownloadStatus::Cancelled | DownloadStatus::Paused => {
                         let _ = app_for_events.emit("download-status", &download);
                     }
-                    _ => {}
+                        }
+                    }
+                    _ = flush_interval.tick() => {
+                        if !pending_progress.is_empty() {
+                            let _ = app_for_events.emit("download-progress", &pending_progress);
+                            pending_progress.clear();
+                        }
+                    }
                 }
             }
         });
@@ -248,9 +295,11 @@ impl DownloadManager {
         let client = Client::builder()
             .redirect(download_redirect_policy())
             .connect_timeout(Duration::from_secs(20))
+            .read_timeout(STALL_TIMEOUT)
             .timeout(Duration::from_secs(60 * 60 * 24))
             .pool_max_idle_per_host(MAX_IDLE_CONNECTIONS_PER_HOST)
             .tcp_nodelay(true)
+            .http1_only()
             .build()
             .expect("reqwest client configuration should be valid");
 
@@ -258,7 +307,7 @@ impl DownloadManager {
             app,
             pool,
             client,
-            tasks: Arc::new(DashMap::new()),
+            tasks: Arc::new(RwLock::new(HashMap::new())),
             progress_tx,
             notify: Arc::new(Notify::new()),
         }
@@ -273,18 +322,28 @@ impl DownloadManager {
     }
 
     pub fn active_count(&self) -> usize {
-        self.tasks.len()
+        self.tasks.read().unwrap().len()
+    }
+
+    fn running_control(&self, id: &str) -> Option<(CancellationToken, Arc<AtomicU8>)> {
+        self.tasks
+            .read()
+            .unwrap()
+            .get(id)
+            .map(|running| (running.token.clone(), Arc::clone(&running.intent)))
     }
 
     pub async fn initialize(&self) -> Result<()> {
-        let auto_resume = database::get_app_settings(&self.pool, &self.app)
-            .await
-            .map(|s| s.auto_resume_interrupted_downloads)
-            .unwrap_or(false);
+        let settings = database::get_app_settings(&self.pool, &self.app).await?;
+        database::reset_interrupted(&self.pool, settings.auto_resume_interrupted_downloads).await?;
+        database::cleanup_history(
+            &self.pool,
+            settings.history_retention_days,
+            settings.history_max_rows,
+        )
+        .await?;
 
-        database::reset_interrupted(&self.pool, auto_resume).await?;
-
-        if auto_resume {
+        if settings.auto_resume_interrupted_downloads {
             self.notify.notify_one();
         }
 
@@ -346,7 +405,7 @@ impl DownloadManager {
 
     pub async fn start_download(&self, request: StartDownloadRequest) -> Result<Download> {
         let parsed_url = Url::parse(request.url.trim())?;
-        validate_download_url(&parsed_url)?;
+        validate_download_url_nonblocking(&parsed_url).await?;
 
         let id = Uuid::new_v4().to_string();
         let settings = self.app_settings().await?;
@@ -387,7 +446,7 @@ impl DownloadManager {
             release_destination_claim(&temp_path).await;
             return Err(error);
         }
-        publish(&self.progress_tx, download.clone());
+        publish_full(&self.progress_tx, download.clone()).await;
         self.notify.notify_one();
         Ok(download)
     }
@@ -401,20 +460,20 @@ impl DownloadManager {
             return Err(DownloadError::InvalidState(download.status));
         }
 
-        if let Some(running) = self.tasks.get(id) {
-            running.intent.store(INTENT_PAUSE, Ordering::SeqCst);
-            running.token.cancel();
+        if let Some((token, intent)) = self.running_control(id) {
+            intent.store(INTENT_PAUSE, Ordering::SeqCst);
+            token.cancel();
         }
 
         let updated = database::set_status(&self.pool, id, DownloadStatus::Paused, None)
             .await?
             .ok_or(DownloadError::NotFound)?;
-        publish(&self.progress_tx, updated.clone());
+        publish_full(&self.progress_tx, updated.clone()).await;
         Ok(updated)
     }
 
     pub async fn resume_download(&self, id: &str) -> Result<Download> {
-        if self.tasks.contains_key(id) {
+        if self.tasks.read().unwrap().contains_key(id) {
             return Err(DownloadError::AlreadyRunning);
         }
 
@@ -432,7 +491,7 @@ impl DownloadManager {
         let updated = database::set_status(&self.pool, id, DownloadStatus::Queued, None)
             .await?
             .ok_or(DownloadError::NotFound)?;
-        publish(&self.progress_tx, updated.clone());
+        publish_full(&self.progress_tx, updated.clone()).await;
         self.notify.notify_one();
         Ok(updated)
     }
@@ -442,9 +501,9 @@ impl DownloadManager {
             .await?
             .ok_or(DownloadError::NotFound)?;
 
-        if let Some(running) = self.tasks.get(id) {
-            running.intent.store(INTENT_CANCEL, Ordering::SeqCst);
-            running.token.cancel();
+        if let Some((token, intent)) = self.running_control(id) {
+            intent.store(INTENT_CANCEL, Ordering::SeqCst);
+            token.cancel();
         } else {
             remove_partial_files(Path::new(&download.temp_path)).await;
         }
@@ -452,7 +511,7 @@ impl DownloadManager {
         let updated = database::set_status(&self.pool, id, DownloadStatus::Cancelled, None)
             .await?
             .ok_or(DownloadError::NotFound)?;
-        publish(&self.progress_tx, updated.clone());
+        publish_full(&self.progress_tx, updated.clone()).await;
         Ok(updated)
     }
 
@@ -461,7 +520,7 @@ impl DownloadManager {
             .await?
             .ok_or(DownloadError::NotFound)?;
 
-        if self.tasks.contains_key(id) {
+        if self.tasks.read().unwrap().contains_key(id) {
             return Err(DownloadError::InvalidState(download.status));
         }
 
@@ -481,16 +540,16 @@ impl DownloadManager {
     }
 
     pub async fn pause_all_downloads(&self) -> Result<Vec<String>> {
-        for entry in self.tasks.iter() {
-            entry.value().intent.store(INTENT_PAUSE, Ordering::SeqCst);
-            entry.value().token.cancel();
+        for running in self.tasks.read().unwrap().values() {
+            running.intent.store(INTENT_PAUSE, Ordering::SeqCst);
+            running.token.cancel();
         }
 
         let ids = database::set_all_downloading_and_queued_to_paused(&self.pool).await?;
 
         for id in &ids {
             if let Ok(Some(download)) = database::get_download(&self.pool, id).await {
-                publish(&self.progress_tx, download);
+                publish_full(&self.progress_tx, download).await;
             }
         }
 
@@ -502,7 +561,7 @@ impl DownloadManager {
 
         for id in &ids {
             if let Ok(Some(download)) = database::get_download(&self.pool, id).await {
-                publish(&self.progress_tx, download);
+                publish_full(&self.progress_tx, download).await;
             }
         }
 
@@ -515,7 +574,7 @@ impl DownloadManager {
 
         for id in &ids {
             if let Ok(Some(download)) = database::get_download(&self.pool, id).await {
-                publish(&self.progress_tx, download);
+                publish_full(&self.progress_tx, download).await;
             }
         }
 
@@ -556,7 +615,7 @@ impl DownloadManager {
 
     pub async fn preflight_check(&self, raw_url: String) -> Result<PreflightResult> {
         let url = Url::parse(raw_url.trim())?;
-        validate_download_url(&url)?;
+        validate_download_url_nonblocking(&url).await?;
 
         let response = tokio::time::timeout(
             Duration::from_secs(15),
@@ -662,12 +721,15 @@ impl DownloadManager {
 
     pub async fn check_for_updates(&self) -> Result<UpdateCheckResult> {
         let current_version = env!("CARGO_PKG_VERSION").to_owned();
-        let response = self
-            .client
-            .get("https://api.github.com/repos/misplacedorange/OrangeDL/releases/latest")
-            .header("User-Agent", "OrangeDL update check")
-            .send()
-            .await?;
+        let response = tokio::time::timeout(
+            Duration::from_secs(15),
+            self.client
+                .get("https://api.github.com/repos/misplacedorange/OrangeDL/releases/latest")
+                .header("User-Agent", "OrangeDL update check")
+                .send(),
+        )
+        .await
+        .map_err(|_| DownloadError::Config("update check timed out".into()))??;
 
         if !response.status().is_success() {
             return Ok(UpdateCheckResult {
@@ -682,18 +744,26 @@ impl DownloadManager {
             });
         }
 
-        let body = response.text().await?;
-        let value: serde_json::Value = serde_json::from_str(&body)
+        #[derive(serde::Deserialize)]
+        struct ReleaseResponse {
+            tag_name: Option<String>,
+            html_url: Option<String>,
+        }
+
+        // Decode only the two fields used by the update check. GitHub release
+        // responses include every asset and substantial repository metadata;
+        // materializing them as a `Value` allocates memory the caller never reads.
+        let body = tokio::time::timeout(Duration::from_secs(15), response.text())
+            .await
+            .map_err(|_| DownloadError::Config("update response timed out".into()))??;
+        let value: ReleaseResponse = serde_json::from_str(&body)
             .map_err(|error| DownloadError::Config(format!("invalid release response: {error}")))?;
         let latest_version = value
-            .get("tag_name")
-            .and_then(|value| value.as_str())
+            .tag_name
+            .as_deref()
             .map(trim_version_prefix)
             .filter(|value| !value.is_empty());
-        let release_url = value
-            .get("html_url")
-            .and_then(|value| value.as_str())
-            .map(ToOwned::to_owned);
+        let release_url = value.html_url;
 
         let update_available = latest_version
             .as_deref()
@@ -724,9 +794,9 @@ impl DownloadManager {
     }
 
     pub async fn graceful_shutdown(&self) {
-        for entry in self.tasks.iter() {
-            entry.value().intent.store(INTENT_PAUSE, Ordering::SeqCst);
-            entry.value().token.cancel();
+        for running in self.tasks.read().unwrap().values() {
+            running.intent.store(INTENT_PAUSE, Ordering::SeqCst);
+            running.token.cancel();
         }
         let _ = database::set_all_downloading_and_queued_to_paused(&self.pool).await;
         tokio::time::sleep(Duration::from_millis(500)).await;
@@ -737,7 +807,7 @@ impl DownloadManager {
         request: StartVideoDownloadRequest,
     ) -> Result<Download> {
         let parsed_url = Url::parse(request.url.trim())?;
-        validate_download_url(&parsed_url)?;
+        validate_download_url_nonblocking(&parsed_url).await?;
 
         let id = Uuid::new_v4().to_string();
         let settings = self.app_settings().await?;
@@ -772,20 +842,20 @@ impl DownloadManager {
         );
 
         database::insert_video_download(&self.pool, &download, &request.quality).await?;
-        publish(&self.progress_tx, download.clone());
+        publish_full(&self.progress_tx, download.clone()).await;
         self.notify.notify_one();
         Ok(download)
     }
 
     pub fn spawn_queued_download(&self, id: String) {
-        if self.tasks.contains_key(&id) {
+        if self.tasks.read().unwrap().contains_key(&id) {
             return;
         }
 
         let token = CancellationToken::new();
         let intent = Arc::new(AtomicU8::new(INTENT_NONE));
 
-        self.tasks.insert(
+        self.tasks.write().unwrap().insert(
             id.clone(),
             RunningDownload {
                 token: token.clone(),
@@ -844,7 +914,7 @@ impl DownloadManager {
                     )
                     .await
                     {
-                        let _ = progress_tx.send(d);
+                        publish_full(&progress_tx, d).await;
                     }
                 }
             } else {
@@ -862,22 +932,24 @@ impl DownloadManager {
         dest_dir: PathBuf,
         ytdlp_path: PathBuf,
         pool: SqlitePool,
-        progress_tx: mpsc::UnboundedSender<Download>,
+        progress_tx: ProgressSender,
         control: DownloadControl,
     ) {
         if let Ok(Some(d)) =
             database::set_status(&pool, &id, DownloadStatus::Downloading, None).await
         {
-            let _ = progress_tx.send(d);
+            publish_full(&progress_tx, d).await;
         }
 
         // yt-dlp emits progress lines very frequently. Rather than spawning a
         // task (and two DB round-trips) per line — which floods the channel
-        // with unordered writes — funnel raw progress through an unbounded
+        // with unordered writes — funnel raw progress through a bounded
         // channel into a single consumer that coalesces and time-throttles
         // updates, matching the HTTP path's PROGRESS_INTERVAL_MS cadence and
-        // guaranteeing in-order persistence.
-        let (raw_tx, mut raw_rx) = mpsc::unbounded_channel::<media_extractor::YtDlpProgress>();
+        // guaranteeing in-order persistence. Capacity one is enough because
+        // only the newest progress sample is useful; dropping superseded
+        // samples prevents pathological output rates from growing memory.
+        let (raw_tx, mut raw_rx) = mpsc::channel::<media_extractor::YtDlpProgress>(1);
         let consumer = {
             let pool = pool.clone();
             let id = id.clone();
@@ -893,16 +965,16 @@ impl DownloadManager {
                     let id = id.clone();
                     let tx = tx.clone();
                     async move {
-                        let _ = database::update_progress(
+                        if let Ok(Some(download)) = database::update_progress(
                             &pool,
                             &id,
                             prog.downloaded_bytes,
                             prog.total_bytes,
                             prog.speed_bps,
                         )
-                        .await;
-                        if let Ok(Some(d)) = database::get_download(&pool, &id).await {
-                            let _ = tx.send(d);
+                        .await
+                        {
+                            publish_progress_sample(&tx, download);
                         }
                     }
                 };
@@ -931,7 +1003,7 @@ impl DownloadManager {
             &ytdlp_path,
             &control.token,
             move |prog| {
-                let _ = raw_tx.send(prog);
+                let _ = raw_tx.try_send(prog);
             },
         )
         .await;
@@ -995,7 +1067,7 @@ impl DownloadManager {
                 if let Ok(Some(d)) =
                     database::set_status(&pool, &id, DownloadStatus::Completed, None).await
                 {
-                    let _ = progress_tx.send(d);
+                    publish_full(&progress_tx, d).await;
                 }
             }
             Err(media_extractor::MediaError::Cancelled) => {
@@ -1004,7 +1076,7 @@ impl DownloadManager {
                     let _ = tokio::fs::remove_dir_all(&temp_dir).await;
                 }
                 if let Ok(Some(d)) = database::set_status(&pool, &id, status, None).await {
-                    let _ = progress_tx.send(d);
+                    publish_full(&progress_tx, d).await;
                 }
             }
             Err(e) => {
@@ -1012,7 +1084,7 @@ impl DownloadManager {
                     database::set_status(&pool, &id, DownloadStatus::Failed, Some(&e.to_string()))
                         .await
                 {
-                    let _ = progress_tx.send(d);
+                    publish_full(&progress_tx, d).await;
                 }
             }
         }
@@ -1023,12 +1095,12 @@ impl DownloadManager {
         client: Client,
         pool: SqlitePool,
         control: DownloadControl,
-        progress_tx: mpsc::UnboundedSender<Download>,
+        progress_tx: ProgressSender,
     ) {
         if let Ok(Some(download)) =
             database::set_status(&pool, &id, DownloadStatus::Downloading, None).await
         {
-            publish(&progress_tx, download);
+            publish_full(&progress_tx, download).await;
         }
 
         let mut attempt = 0;
@@ -1076,7 +1148,7 @@ impl DownloadManager {
                         .await
                         {
                             download.error = Some(message);
-                            publish(&progress_tx, download);
+                            publish_full(&progress_tx, download).await;
                         }
 
                         tokio::select! {
@@ -1092,7 +1164,7 @@ impl DownloadManager {
                             database::set_status(&pool, &id, DownloadStatus::Failed, Some(&message))
                                 .await
                         {
-                            publish(&progress_tx, download);
+                            publish_full(&progress_tx, download).await;
                         }
                         break;
                     }
@@ -1106,7 +1178,18 @@ impl DownloadManager {
         client: &Client,
         pool: &SqlitePool,
         control: &DownloadControl,
-        progress_tx: &mpsc::UnboundedSender<Download>,
+        progress_tx: &ProgressSender,
+    ) -> Result<DownloadExit> {
+        Self::download_once_inner(id, client, pool, control, progress_tx, true).await
+    }
+
+    async fn download_once_inner(
+        id: &str,
+        client: &Client,
+        pool: &SqlitePool,
+        control: &DownloadControl,
+        progress_tx: &ProgressSender,
+        validate_url: bool,
     ) -> Result<DownloadExit> {
         let download = database::get_download(pool, id)
             .await?
@@ -1119,13 +1202,20 @@ impl DownloadManager {
         let temp_path = PathBuf::from(&download.temp_path);
         let destination = PathBuf::from(&download.destination);
         let download_url = Url::parse(&download.url)?;
-        validate_download_url(&download_url)?;
+        if validate_url {
+            validate_download_url_nonblocking(&download_url).await?;
+        }
 
         if let Some(parent) = temp_path.parent() {
             tokio::fs::create_dir_all(parent).await?;
         }
 
-        let mut downloaded_bytes = file_len(&temp_path).await.unwrap_or(0);
+        let mut segmented_state_exists = transfer::has_state(&temp_path).await;
+        let mut downloaded_bytes = if segmented_state_exists {
+            download.downloaded_bytes
+        } else {
+            file_len(&temp_path).await.unwrap_or(0)
+        };
 
         if control.token.is_cancelled() {
             return Ok(DownloadExit::Interrupted);
@@ -1133,13 +1223,27 @@ impl DownloadManager {
 
         let mut request = client.get(download_url.clone());
 
-        if downloaded_bytes > 0 {
+        if segmented_state_exists {
+            // Segmented partial files are sparse, so their length and database
+            // progress do not describe a contiguous prefix. Probe metadata with
+            // a one-byte range instead of requesting a meaningless resume offset.
+            request = request.header(RANGE, "bytes=0-0");
+        } else if downloaded_bytes > 0 {
             request = request.header(RANGE, format!("bytes={downloaded_bytes}-"));
         }
 
         let mut response = tokio::select! {
             _ = control.token.cancelled() => return Ok(DownloadExit::Interrupted),
-            response = request.send() => response?,
+            response = tokio::time::timeout(STALL_TIMEOUT, request.send()) => {
+                match response {
+                    Ok(response) => response?,
+                    Err(_) => {
+                        return Err(DownloadError::Config(
+                            "initial response stalled — no headers received".into(),
+                        ));
+                    }
+                }
+            },
         };
         let mut status = response.status();
 
@@ -1161,10 +1265,20 @@ impl DownloadManager {
 
         let mut append = downloaded_bytes > 0 && status == StatusCode::PARTIAL_CONTENT;
 
+        if segmented_state_exists && status != StatusCode::PARTIAL_CONTENT {
+            // A sparse partial cannot be completed as a contiguous stream. If
+            // range support disappeared, discard the segment metadata and
+            // restart the file using the normal fresh-download path.
+            transfer::remove_state(&temp_path).await;
+            segmented_state_exists = false;
+            append = false;
+            downloaded_bytes = 0;
+        }
+
         // Validate ETag/Last-Modified when resuming. If the remote resource
         // changed, the ranged body would continue a file that no longer
         // exists on the server, so re-request the full file and start over.
-        if append {
+        if append || (segmented_state_exists && status == StatusCode::PARTIAL_CONTENT) {
             let (stored_etag, stored_lm) = database::get_download_validators(pool, id)
                 .await
                 .unwrap_or((None, None));
@@ -1178,7 +1292,19 @@ impl DownloadManager {
             if validators_changed {
                 response = tokio::select! {
                     _ = control.token.cancelled() => return Ok(DownloadExit::Interrupted),
-                    response = client.get(download_url.clone()).send() => response?,
+                    response = tokio::time::timeout(
+                        STALL_TIMEOUT,
+                        client.get(download_url.clone()).send(),
+                    ) => {
+                        match response {
+                            Ok(response) => response?,
+                            Err(_) => {
+                                return Err(DownloadError::Config(
+                                    "restart response stalled — no headers received".into(),
+                                ));
+                            }
+                        }
+                    },
                 };
                 status = response.status();
                 if !status.is_success() {
@@ -1188,6 +1314,8 @@ impl DownloadManager {
                 response_last_modified = header_string(response.headers(), LAST_MODIFIED);
                 append = false;
                 downloaded_bytes = 0;
+                transfer::remove_state(&temp_path).await;
+                segmented_state_exists = false;
                 // Drop stale validators so a missing header on the new
                 // response cannot leave the old ones in place.
                 let _ = database::clear_validators(pool, id).await;
@@ -1231,6 +1359,137 @@ impl DownloadManager {
 
         database::set_total_bytes(pool, id, total_bytes).await?;
 
+        let identity_encoded = response
+            .headers()
+            .get(CONTENT_ENCODING)
+            .and_then(|value| value.to_str().ok())
+            .map(|value| value.eq_ignore_ascii_case("identity"))
+            .unwrap_or(true);
+        let remaining_bytes = total_bytes
+            .map(|total| total.saturating_sub(downloaded_bytes))
+            .unwrap_or(0);
+        let mut accepts_byte_ranges = status == StatusCode::PARTIAL_CONTENT
+            || response
+                .headers()
+                .get(ACCEPT_RANGES)
+                .and_then(|value| value.to_str().ok())
+                .map(|value| value.eq_ignore_ascii_case("bytes"))
+                .unwrap_or(false);
+
+        if !accepts_byte_ranges
+            && identity_encoded
+            && remaining_bytes >= transfer::SEGMENTED_MIN_SIZE
+        {
+            accepts_byte_ranges = probe_range_support(client, response.url()).await;
+        }
+
+        let use_segmented = accepts_byte_ranges
+            && total_bytes.is_some()
+            && identity_encoded
+            && (segmented_state_exists || remaining_bytes >= transfer::SEGMENTED_MIN_SIZE);
+
+        if use_segmented {
+            let total = total_bytes.expect("segmented downloads require a known total");
+            let final_url = response.url().clone();
+            drop(response);
+
+            let contiguous_prefix_bytes = if segmented_state_exists {
+                0
+            } else {
+                downloaded_bytes
+            };
+            let transfer_progress = Arc::new(AtomicU64::new(0));
+            let shared_limit_bps = Arc::new(AtomicU64::new(
+                effective_speed_limit(pool, download.speed_limit_bps)
+                    .await?
+                    .unwrap_or(0),
+            ));
+            let transfer = transfer::download_segmented(
+                client,
+                &final_url,
+                &temp_path,
+                total,
+                contiguous_prefix_bytes,
+                response_etag.as_deref(),
+                response_last_modified.as_deref(),
+                control,
+                Arc::clone(&transfer_progress),
+                Arc::clone(&shared_limit_bps),
+            );
+            tokio::pin!(transfer);
+
+            let mut last_emit = Instant::now();
+            let mut last_emit_bytes = transfer_progress.load(Ordering::Relaxed);
+            let mut last_limit_refresh = Instant::now();
+            let mut progress_error = None;
+            let mut suppress_zero_progress = false;
+
+            let transfer_result = loop {
+                tokio::select! {
+                    result = &mut transfer => break result,
+                    _ = tokio::time::sleep(Duration::from_millis(PROGRESS_INTERVAL_MS)) => {
+                        if last_limit_refresh.elapsed() >= Duration::from_secs(1) {
+                            match effective_speed_limit(pool, download.speed_limit_bps).await {
+                                Ok(limit) => {
+                                    shared_limit_bps.store(limit.unwrap_or(0), Ordering::Relaxed);
+                                }
+                                Err(error) => {
+                                    if progress_error.is_none() {
+                                        progress_error = Some(error);
+                                    }
+                                }
+                            }
+                            last_limit_refresh = Instant::now();
+                        }
+
+                        let current_bytes = transfer_progress.load(Ordering::Relaxed);
+                        let elapsed = last_emit.elapsed();
+                        let bytes_delta = current_bytes.saturating_sub(last_emit_bytes);
+                        let should_emit = bytes_delta > 0 || !suppress_zero_progress;
+                        if should_emit {
+                            let speed_bps = bytes_delta as f64 / elapsed.as_secs_f64().max(0.001);
+                            if let Err(error) = publish_progress(
+                                pool,
+                                id,
+                                current_bytes,
+                                total_bytes,
+                                speed_bps,
+                                progress_tx,
+                            )
+                            .await
+                            {
+                                if progress_error.is_none() {
+                                    progress_error = Some(error);
+                                }
+                            }
+                        }
+                        suppress_zero_progress = bytes_delta == 0;
+                        last_emit = Instant::now();
+                        last_emit_bytes = current_bytes;
+                    }
+                }
+            };
+
+            if let Some(error) = progress_error {
+                return Err(error);
+            }
+
+            match transfer_result? {
+                transfer::SegmentedExit::Interrupted => return Ok(DownloadExit::Interrupted),
+                transfer::SegmentedExit::Completed => {}
+            }
+
+            downloaded_bytes = total;
+            publish_progress(pool, id, downloaded_bytes, total_bytes, 0.0, progress_tx).await?;
+
+            if let Some(parent) = destination.parent() {
+                tokio::fs::create_dir_all(parent).await?;
+            }
+
+            finalize_file(pool, id, &temp_path, &destination, total, progress_tx).await?;
+            return Ok(DownloadExit::Completed);
+        }
+
         let file = if append {
             OpenOptions::new()
                 .create(true)
@@ -1245,7 +1504,7 @@ impl DownloadManager {
                 .open(&temp_path)
                 .await?
         };
-        let mut file = BufWriter::with_capacity(WRITE_BUFFER_SIZE, file);
+        let mut file = BufWriter::with_capacity(transfer::WRITE_BUFFER_SIZE, file);
 
         let mut stream = response.bytes_stream();
         let mut last_emit = Instant::now();
@@ -1254,6 +1513,7 @@ impl DownloadManager {
         let session_start_bytes = downloaded_bytes;
         let mut effective_limit_bps = effective_speed_limit(pool, download.speed_limit_bps).await?;
         let mut last_limit_refresh = Instant::now();
+        let mut suppress_zero_progress = false;
 
         loop {
             let chunk = tokio::select! {
@@ -1308,16 +1568,20 @@ impl DownloadManager {
             let elapsed = last_emit.elapsed();
             if elapsed >= Duration::from_millis(PROGRESS_INTERVAL_MS) {
                 let bytes_delta = downloaded_bytes.saturating_sub(last_emit_bytes);
-                let speed_bps = bytes_delta as f64 / elapsed.as_secs_f64().max(0.001);
-                publish_progress(
-                    pool,
-                    id,
-                    downloaded_bytes,
-                    total_bytes,
-                    speed_bps,
-                    progress_tx,
-                )
-                .await?;
+                let should_emit = bytes_delta > 0 || !suppress_zero_progress;
+                if should_emit {
+                    let speed_bps = bytes_delta as f64 / elapsed.as_secs_f64().max(0.001);
+                    publish_progress(
+                        pool,
+                        id,
+                        downloaded_bytes,
+                        total_bytes,
+                        speed_bps,
+                        progress_tx,
+                    )
+                    .await?;
+                }
+                suppress_zero_progress = bytes_delta == 0;
                 last_emit = Instant::now();
                 last_emit_bytes = downloaded_bytes;
             }
@@ -1350,7 +1614,7 @@ impl DownloadManager {
 
     async fn finalize_interruption(
         pool: &SqlitePool,
-        progress_tx: &mpsc::UnboundedSender<Download>,
+        progress_tx: &ProgressSender,
         id: &str,
         control: &DownloadControl,
     ) {
@@ -1363,7 +1627,7 @@ impl DownloadManager {
         }
 
         if let Ok(Some(download)) = database::set_status(pool, id, status, None).await {
-            publish(progress_tx, download);
+            publish_full(progress_tx, download).await;
         }
     }
 
@@ -1452,14 +1716,12 @@ async fn publish_progress(
     downloaded_bytes: u64,
     total_bytes: Option<u64>,
     speed_bps: f64,
-    progress_tx: &mpsc::UnboundedSender<Download>,
+    progress_tx: &ProgressSender,
 ) -> Result<()> {
-    if let Some(mut download) =
+    if let Some(progress) =
         database::update_progress(pool, id, downloaded_bytes, total_bytes, speed_bps).await?
     {
-        download.eta_seconds =
-            estimate_eta(download.total_bytes, download.downloaded_bytes, speed_bps);
-        publish(progress_tx, download);
+        publish_progress_sample(progress_tx, progress);
     }
 
     Ok(())
@@ -1471,7 +1733,7 @@ async fn finalize_file(
     temp_path: &Path,
     destination: &Path,
     final_size: u64,
-    progress_tx: &mpsc::UnboundedSender<Download>,
+    progress_tx: &ProgressSender,
 ) -> Result<()> {
     if tokio::fs::try_exists(temp_path).await? {
         tokio::fs::rename(temp_path, destination).await?;
@@ -1480,7 +1742,7 @@ async fn finalize_file(
     database::update_progress(pool, id, final_size, Some(final_size), 0.0).await?;
 
     if let Some(download) = database::set_status(pool, id, DownloadStatus::Completed, None).await? {
-        publish(progress_tx, download);
+        publish_full(progress_tx, download).await;
     }
 
     Ok(())
@@ -1502,6 +1764,20 @@ async fn effective_speed_limit(
             (None, None) => None,
         },
     )
+}
+
+async fn probe_range_support(client: &Client, url: &Url) -> bool {
+    let response = tokio::time::timeout(
+        STALL_TIMEOUT,
+        client.get(url.clone()).header(RANGE, "bytes=0-0").send(),
+    )
+    .await
+    .ok()
+    .and_then(|response| response.ok());
+
+    response
+        .map(|response| response.status() == StatusCode::PARTIAL_CONTENT)
+        .unwrap_or(false)
 }
 
 async fn throttle_if_needed(
@@ -1528,19 +1804,26 @@ async fn throttle_if_needed(
 }
 
 async fn compute_sha256(path: &Path) -> Result<String> {
-    let mut file = tokio::fs::File::open(path).await?;
-    let mut hasher = Sha256::new();
-    let mut buffer = vec![0_u8; 1024 * 1024];
+    let path = path.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        use std::io::Read;
 
-    loop {
-        let read = file.read(&mut buffer).await?;
-        if read == 0 {
-            break;
+        let mut file = std::fs::File::open(path)?;
+        let mut hasher = Sha256::new();
+        let mut buffer = vec![0_u8; 64 * 1024];
+
+        loop {
+            let read = file.read(&mut buffer)?;
+            if read == 0 {
+                break;
+            }
+            hasher.update(&buffer[..read]);
         }
-        hasher.update(&buffer[..read]);
-    }
 
-    Ok(hex::encode(hasher.finalize()))
+        Ok(hex::encode(hasher.finalize()))
+    })
+    .await
+    .map_err(|error| DownloadError::Config(format!("checksum task failed: {error}")))?
 }
 
 fn normalize_sha256(value: &str) -> Result<String> {
@@ -1590,6 +1873,7 @@ fn version_parts(value: &str) -> Vec<u32> {
 }
 
 async fn remove_partial_files(temp_path: &Path) {
+    transfer::remove_state(temp_path).await;
     // HTTP downloads store a `.part` file here; video (yt-dlp) downloads store
     // a working *directory*. `remove_file` silently fails on a directory, so
     // branch on the type to avoid leaking the per-download temp folder.
@@ -1604,8 +1888,20 @@ async fn remove_partial_files(temp_path: &Path) {
     }
 }
 
-fn publish(progress_tx: &mpsc::UnboundedSender<Download>, download: Download) {
-    let _ = progress_tx.send(download);
+fn publish_progress_sample(
+    progress_tx: &ProgressSender,
+    progress: crate::models::DownloadProgress,
+) {
+    // Intermediate samples are superseded by the next tick. Dropping them when
+    // the UI/event consumer is behind is preferable to unbounded memory growth
+    // or backpressuring active network workers.
+    let _ = progress_tx.try_send(DownloadEvent::Progress(progress));
+}
+
+async fn publish_full(progress_tx: &ProgressSender, download: Download) {
+    // Lifecycle transitions are not redundant; wait for bounded capacity rather
+    // than silently losing completion, failure, pause, removal, or resume.
+    let _ = progress_tx.send(DownloadEvent::Full(download)).await;
 }
 
 /// Exponential backoff with nanosecond-derived jitter.
@@ -1617,6 +1913,7 @@ fn exponential_backoff_delay(attempt: usize) -> Duration {
     Duration::from_secs(base.saturating_add(jitter).min(120))
 }
 
+#[cfg(test)]
 fn estimate_eta(total_bytes: Option<u64>, downloaded_bytes: u64, speed_bps: f64) -> Option<u64> {
     let total = total_bytes?;
     if speed_bps <= 1.0 || downloaded_bytes >= total {
@@ -1964,6 +2261,17 @@ fn absolute_path(path: PathBuf) -> Result<PathBuf> {
     }
 }
 
+async fn validate_download_url_nonblocking(url: &Url) -> Result<()> {
+    if !matches!(url.host(), Some(Host::Domain(_))) {
+        return validate_download_url(url);
+    }
+
+    let url = url.clone();
+    tokio::task::spawn_blocking(move || validate_download_url(&url))
+        .await
+        .map_err(|error| DownloadError::Config(format!("URL validation task failed: {error}")))?
+}
+
 pub(crate) fn validate_download_url(url: &Url) -> Result<()> {
     match url.scheme() {
         "http" | "https" => {}
@@ -2077,6 +2385,225 @@ fn download_redirect_policy() -> reqwest::redirect::Policy {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn publish_drops_superseded_progress_when_channel_is_full() {
+        let (progress_tx, mut progress_rx) = mpsc::channel(1);
+        let first = crate::models::DownloadProgress::new(
+            "download-id".to_owned(),
+            Some(100),
+            1,
+            1.0,
+            None,
+            DownloadStatus::Downloading,
+            "now".to_owned(),
+        );
+        let mut second = first.clone();
+        second.downloaded_bytes = 2;
+
+        publish_progress_sample(&progress_tx, first);
+        publish_progress_sample(&progress_tx, second);
+
+        assert_eq!(
+            progress_rx.recv().await.map(|event| match event {
+                DownloadEvent::Progress(progress) => progress.downloaded_bytes,
+                DownloadEvent::Full(_) => 0,
+            }),
+            Some(1)
+        );
+        assert!(progress_rx.try_recv().is_err());
+    }
+
+    #[tokio::test]
+    #[ignore = "manual empirical benchmark; run with --ignored --nocapture"]
+    async fn benchmark_streaming_sha256() {
+        let path = std::env::temp_dir().join(format!(
+            "orangedl-sha256-bench-{}.bin",
+            uuid::Uuid::new_v4()
+        ));
+        let block = vec![0x5a_u8; 1024 * 1024];
+        {
+            let mut file = std::fs::File::create(&path).unwrap();
+            for _ in 0..128 {
+                std::io::Write::write_all(&mut file, &block).unwrap();
+            }
+        }
+
+        let started = Instant::now();
+        let hash = compute_sha256(&path).await.unwrap();
+        let elapsed = started.elapsed();
+        assert_eq!(hash.len(), 64);
+        println!(
+            "sha256 128 MiB: {:.3}s, {:.1} MiB/s",
+            elapsed.as_secs_f64(),
+            128.0 / elapsed.as_secs_f64()
+        );
+
+        let _ = tokio::fs::remove_file(path).await;
+    }
+
+    #[tokio::test]
+    async fn download_once_uses_parallel_ranges_and_finalizes_exact_file() {
+        let data = Arc::new(transfer::tests::test_data(18 * 1024 * 1024 + 123));
+        let (url, server, requests) =
+            transfer::tests::start_range_server_without_accept_header(Arc::clone(&data)).await;
+        let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+        database::migrate(&pool).await.unwrap();
+
+        let directory =
+            std::env::temp_dir().join(format!("orangedl-download-test-{}", Uuid::new_v4()));
+        tokio::fs::create_dir_all(&directory).await.unwrap();
+        let destination = directory.join("file.bin");
+        let temp_path = part_path_for(&destination);
+        let id = Uuid::new_v4().to_string();
+        let download = Download::new(
+            id.clone(),
+            url.to_string(),
+            "file.bin".to_owned(),
+            destination.to_string_lossy().to_string(),
+            temp_path.to_string_lossy().to_string(),
+            None,
+        );
+        database::insert_download(&pool, &download).await.unwrap();
+        database::set_status(&pool, &id, DownloadStatus::Downloading, None)
+            .await
+            .unwrap();
+
+        let (progress_tx, _progress_rx) = mpsc::channel(PROGRESS_EVENT_CAPACITY);
+        let control = DownloadControl {
+            token: CancellationToken::new(),
+            intent: Arc::new(AtomicU8::new(INTENT_NONE)),
+        };
+        let result = DownloadManager::download_once_inner(
+            &id,
+            &Client::new(),
+            &pool,
+            &control,
+            &progress_tx,
+            false,
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(result, DownloadExit::Completed);
+        assert_eq!(
+            tokio::fs::read(&destination).await.unwrap(),
+            data.as_slice()
+        );
+        assert!(!tokio::fs::try_exists(&temp_path).await.unwrap());
+        assert!(!transfer::has_state(&temp_path).await);
+        assert!(requests.lock().unwrap().len() > 1);
+        let stored = database::get_download(&pool, &id).await.unwrap().unwrap();
+        assert_eq!(stored.status, DownloadStatus::Completed);
+        assert_eq!(stored.downloaded_bytes, data.len() as u64);
+
+        server.abort();
+        let _ = tokio::fs::remove_dir_all(directory).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+    #[ignore = "manual empirical benchmark; run with --ignored --nocapture"]
+    async fn benchmark_single_vs_segmented_download_once() {
+        for (label, size, write_delay, request_latency) in [
+            (
+                "segmented-1mib",
+                1024 * 1024_usize,
+                Duration::from_millis(10),
+                Duration::ZERO,
+            ),
+            (
+                "segmented-2mib",
+                2 * 1024 * 1024_usize,
+                Duration::from_millis(10),
+                Duration::ZERO,
+            ),
+            (
+                "segmented-4mib",
+                4 * 1024 * 1024_usize,
+                Duration::from_millis(10),
+                Duration::ZERO,
+            ),
+            (
+                "segmented-8mib",
+                8 * 1024 * 1024_usize,
+                Duration::from_millis(10),
+                Duration::ZERO,
+            ),
+            (
+                "segmented",
+                64 * 1024 * 1024_usize,
+                Duration::from_millis(10),
+                Duration::ZERO,
+            ),
+            (
+                "segmented-25ms-latency",
+                64 * 1024 * 1024_usize,
+                Duration::from_millis(1),
+                Duration::from_millis(25),
+            ),
+        ] {
+            let data = Arc::new(transfer::tests::test_data(size));
+            let (url, server, _) = transfer::tests::start_range_server_with_timing(
+                Arc::clone(&data),
+                write_delay,
+                request_latency,
+            )
+            .await;
+            let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+            database::migrate(&pool).await.unwrap();
+
+            let directory =
+                std::env::temp_dir().join(format!("orangedl-bench-{label}-{}", Uuid::new_v4()));
+            tokio::fs::create_dir_all(&directory).await.unwrap();
+            let destination = directory.join("file.bin");
+            let temp_path = part_path_for(&destination);
+            let id = Uuid::new_v4().to_string();
+            let download = Download::new(
+                id.clone(),
+                url.to_string(),
+                "file.bin".to_owned(),
+                destination.to_string_lossy().to_string(),
+                temp_path.to_string_lossy().to_string(),
+                None,
+            );
+            database::insert_download(&pool, &download).await.unwrap();
+            database::set_status(&pool, &id, DownloadStatus::Downloading, None)
+                .await
+                .unwrap();
+
+            let (progress_tx, _progress_rx) = mpsc::channel(PROGRESS_EVENT_CAPACITY);
+            let control = DownloadControl {
+                token: CancellationToken::new(),
+                intent: Arc::new(AtomicU8::new(INTENT_NONE)),
+            };
+            let started = Instant::now();
+            let result = DownloadManager::download_once_inner(
+                &id,
+                &Client::new(),
+                &pool,
+                &control,
+                &progress_tx,
+                false,
+            )
+            .await
+            .unwrap();
+            let elapsed = started.elapsed();
+
+            assert_eq!(result, DownloadExit::Completed);
+            assert_eq!(
+                tokio::fs::read(&destination).await.unwrap(),
+                data.as_slice()
+            );
+            println!(
+                "{label}: {:.3}s, {:.1} MiB/s",
+                elapsed.as_secs_f64(),
+                size as f64 / 1024.0 / 1024.0 / elapsed.as_secs_f64()
+            );
+
+            server.abort();
+            let _ = tokio::fs::remove_dir_all(directory).await;
+        }
+    }
 
     // --- sanitize_file_name ---
 

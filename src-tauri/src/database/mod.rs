@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::downloader::{DownloadError, Result};
-use crate::models::{AppSettings, Download, DownloadRow, DownloadStatus, ExecutorSummary};
+use crate::models::{
+    non_negative_u64, AppSettings, Download, DownloadProgress, DownloadRow, DownloadStatus,
+    ExecutorSummary,
+};
 use sqlx::sqlite::{
     SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteRow, SqliteSynchronous,
 };
@@ -53,15 +56,10 @@ pub async fn connect(app: &AppHandle) -> Result<SqlitePool> {
 }
 
 pub async fn migrate(pool: &SqlitePool) -> Result<()> {
-    // Schema version table — tracks applied migrations so each version runs exactly once.
-    sqlx::query(
-        "CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY NOT NULL, applied_at TEXT NOT NULL)",
-    )
-    .execute(pool)
-    .await?;
-
-    sqlx::query(
+    sqlx::raw_sql(
         r#"
+        CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY NOT NULL, applied_at TEXT NOT NULL);
+
         CREATE TABLE IF NOT EXISTS downloads (
             id TEXT PRIMARY KEY NOT NULL,
             url TEXT NOT NULL,
@@ -77,17 +75,9 @@ pub async fn migrate(pool: &SqlitePool) -> Result<()> {
             updated_at TEXT NOT NULL,
             speed_limit_bps INTEGER
         );
-        "#,
-    )
-    .execute(pool)
-    .await?;
 
-    sqlx::query("CREATE INDEX IF NOT EXISTS idx_downloads_status ON downloads(status);")
-        .execute(pool)
-        .await?;
+        CREATE INDEX IF NOT EXISTS idx_downloads_status ON downloads(status);
 
-    sqlx::query(
-        r#"
         CREATE TABLE IF NOT EXISTS settings (
             key TEXT PRIMARY KEY NOT NULL,
             value TEXT NOT NULL,
@@ -98,52 +88,58 @@ pub async fn migrate(pool: &SqlitePool) -> Result<()> {
     .execute(pool)
     .await?;
 
-    // v2: add executor columns
-    let executor_columns = [
-        "ALTER TABLE downloads ADD COLUMN queued_at TEXT",
-        "ALTER TABLE downloads ADD COLUMN started_at TEXT",
-        "ALTER TABLE downloads ADD COLUMN completed_at TEXT",
-        "ALTER TABLE downloads ADD COLUMN retry_count INTEGER NOT NULL DEFAULT 0",
-        "ALTER TABLE downloads ADD COLUMN max_retries INTEGER NOT NULL DEFAULT 3",
-        "ALTER TABLE downloads ADD COLUMN next_retry_at TEXT",
-        "ALTER TABLE downloads ADD COLUMN last_error_kind TEXT",
-        "ALTER TABLE downloads ADD COLUMN source_host TEXT",
-        "ALTER TABLE downloads ADD COLUMN etag TEXT",
-        "ALTER TABLE downloads ADD COLUMN last_modified TEXT",
-        "ALTER TABLE downloads ADD COLUMN checksum_sha256 TEXT",
-    ];
+    let applied_version =
+        sqlx::query_scalar::<_, i64>("SELECT COALESCE(MAX(version), 0) FROM schema_migrations")
+            .fetch_one(pool)
+            .await?;
 
-    for sql in &executor_columns {
-        add_column_if_missing(pool, sql).await?;
+    if applied_version < 2 {
+        // v2: add executor columns
+        let executor_columns = [
+            "ALTER TABLE downloads ADD COLUMN queued_at TEXT",
+            "ALTER TABLE downloads ADD COLUMN started_at TEXT",
+            "ALTER TABLE downloads ADD COLUMN completed_at TEXT",
+            "ALTER TABLE downloads ADD COLUMN retry_count INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE downloads ADD COLUMN max_retries INTEGER NOT NULL DEFAULT 3",
+            "ALTER TABLE downloads ADD COLUMN next_retry_at TEXT",
+            "ALTER TABLE downloads ADD COLUMN last_error_kind TEXT",
+            "ALTER TABLE downloads ADD COLUMN source_host TEXT",
+            "ALTER TABLE downloads ADD COLUMN etag TEXT",
+            "ALTER TABLE downloads ADD COLUMN last_modified TEXT",
+            "ALTER TABLE downloads ADD COLUMN checksum_sha256 TEXT",
+        ];
+
+        for sql in &executor_columns {
+            add_column_if_missing(pool, sql).await?;
+        }
+
+        sqlx::query(
+            "CREATE INDEX IF NOT EXISTS idx_downloads_queue ON downloads(status, created_at ASC)",
+        )
+        .execute(pool)
+        .await?;
+
+        sqlx::query(
+            "CREATE INDEX IF NOT EXISTS idx_downloads_retry ON downloads(next_retry_at) WHERE next_retry_at IS NOT NULL",
+        )
+        .execute(pool)
+        .await?;
+
+        sqlx::query("INSERT INTO schema_migrations (version, applied_at) VALUES (2, ?)")
+            .bind(now())
+            .execute(pool)
+            .await?;
     }
 
-    sqlx::query(
-        "CREATE INDEX IF NOT EXISTS idx_downloads_queue ON downloads(status, created_at ASC)",
-    )
-    .execute(pool)
-    .await?;
+    if applied_version < 3 {
+        // v3: media/video download support
+        add_column_if_missing(pool, "ALTER TABLE downloads ADD COLUMN media_format TEXT").await?;
 
-    sqlx::query(
-        "CREATE INDEX IF NOT EXISTS idx_downloads_retry ON downloads(next_retry_at) WHERE next_retry_at IS NOT NULL",
-    )
-    .execute(pool)
-    .await?;
-
-    // Record schema version 2 as applied (idempotent).
-    let _ =
-        sqlx::query("INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (2, ?)")
+        sqlx::query("INSERT INTO schema_migrations (version, applied_at) VALUES (3, ?)")
             .bind(now())
             .execute(pool)
-            .await;
-
-    // v3: media/video download support
-    add_column_if_missing(pool, "ALTER TABLE downloads ADD COLUMN media_format TEXT").await?;
-
-    let _ =
-        sqlx::query("INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (3, ?)")
-            .bind(now())
-            .execute(pool)
-            .await;
+            .await?;
+    }
 
     Ok(())
 }
@@ -312,14 +308,22 @@ pub async fn get_total_speed_bps(pool: &SqlitePool) -> Result<f64> {
     Ok(speed.max(0.0))
 }
 
+fn estimate_eta(total_bytes: Option<u64>, downloaded_bytes: u64, speed_bps: f64) -> Option<u64> {
+    let total = total_bytes?;
+    if speed_bps <= 1.0 || downloaded_bytes >= total {
+        return None;
+    }
+    Some(((total - downloaded_bytes) as f64 / speed_bps).ceil() as u64)
+}
+
 pub async fn update_progress(
     pool: &SqlitePool,
     id: &str,
     downloaded_bytes: u64,
     total_bytes: Option<u64>,
     speed_bps: f64,
-) -> Result<Option<Download>> {
-    sqlx::query(
+) -> Result<Option<DownloadProgress>> {
+    let row = sqlx::query(
         r#"
         UPDATE downloads
         SET downloaded_bytes = ?,
@@ -329,6 +333,7 @@ pub async fn update_progress(
             error = NULL,
             updated_at = ?
         WHERE id = ? AND status = 'downloading'
+        RETURNING id, total_bytes, downloaded_bytes, status, speed_bps, updated_at
         "#,
     )
     .bind(to_i64(downloaded_bytes))
@@ -336,10 +341,32 @@ pub async fn update_progress(
     .bind(speed_bps.max(0.0))
     .bind(now())
     .bind(id)
-    .execute(pool)
+    .try_map(|row: SqliteRow| {
+        let status_text: String = row.try_get("status")?;
+        let status = status_text.parse().map_err(|_| {
+            sqlx::Error::Decode(format!("invalid download status: {status_text}").into())
+        })?;
+        let total_bytes = row
+            .try_get::<Option<i64>, _>("total_bytes")?
+            .and_then(non_negative_u64);
+        let downloaded_bytes = non_negative_u64(row.try_get("downloaded_bytes")?).unwrap_or(0);
+        let speed_bps = row.try_get("speed_bps")?;
+        let eta_seconds = estimate_eta(total_bytes, downloaded_bytes, speed_bps);
+
+        Ok(DownloadProgress::new(
+            row.try_get("id")?,
+            total_bytes,
+            downloaded_bytes,
+            speed_bps,
+            eta_seconds,
+            status,
+            row.try_get("updated_at")?,
+        ))
+    })
+    .fetch_optional(pool)
     .await?;
 
-    get_download(pool, id).await
+    Ok(row)
 }
 
 pub async fn set_status(
@@ -753,48 +780,32 @@ pub async fn cleanup_history(
         let cutoff = chrono::Utc::now() - chrono::Duration::days(i64::from(days));
         let cutoff = cutoff.to_rfc3339();
         let ids: Vec<String> = sqlx::query_scalar(
-            "SELECT id FROM downloads WHERE status IN ('completed', 'failed', 'cancelled') AND updated_at < ?",
+            "DELETE FROM downloads WHERE status IN ('completed', 'failed', 'cancelled') AND updated_at < ? RETURNING id",
         )
-        .bind(&cutoff)
+        .bind(cutoff)
         .fetch_all(pool)
         .await?;
-
-        if !ids.is_empty() {
-            sqlx::query(
-                "DELETE FROM downloads WHERE status IN ('completed', 'failed', 'cancelled') AND updated_at < ?",
-            )
-            .bind(cutoff)
-            .execute(pool)
-            .await?;
-            removed.extend(ids);
-        }
+        removed.extend(ids);
     }
 
     if let Some(limit) = max_rows.filter(|value| *value > 0) {
         let ids: Vec<String> = sqlx::query_scalar(
             r#"
-            SELECT id
-            FROM downloads
-            WHERE status IN ('completed', 'failed', 'cancelled')
-            ORDER BY updated_at DESC
-            LIMIT -1 OFFSET ?
+            DELETE FROM downloads
+            WHERE id IN (
+                SELECT id
+                FROM downloads
+                WHERE status IN ('completed', 'failed', 'cancelled')
+                ORDER BY updated_at DESC
+                LIMIT -1 OFFSET ?
+            )
+            RETURNING id
             "#,
         )
         .bind(limit as i64)
         .fetch_all(pool)
         .await?;
-
-        if !ids.is_empty() {
-            let mut query =
-                sqlx::QueryBuilder::<sqlx::Sqlite>::new("DELETE FROM downloads WHERE id IN (");
-            let mut separated = query.separated(", ");
-            for id in &ids {
-                separated.push_bind(id);
-            }
-            separated.push_unseparated(")");
-            query.build().execute(pool).await?;
-            removed.extend(ids);
-        }
+        removed.extend(ids);
     }
 
     removed.sort();
@@ -977,6 +988,22 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "manual empirical benchmark; run with --ignored --nocapture"]
+    async fn benchmark_repeated_migration() {
+        let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+        migrate(&pool).await.unwrap();
+
+        let started = std::time::Instant::now();
+        for _ in 0..100 {
+            migrate(&pool).await.unwrap();
+        }
+        println!(
+            "repeated migration: {:.3} ms/run",
+            started.elapsed().as_secs_f64() * 10.0
+        );
+    }
+
+    #[tokio::test]
     async fn migration_is_idempotent() {
         let pool = in_memory_pool().await;
         // Running migration twice must not error
@@ -1131,5 +1158,48 @@ mod tests {
         assert!(!get_bool_setting(&pool, KEY_NOTIFICATIONS_ENABLED, true)
             .await
             .expect("get notifications"));
+    }
+
+    #[tokio::test]
+    #[ignore = "manual empirical benchmark; run with --ignored --nocapture"]
+    async fn benchmark_update_progress() {
+        let pool = in_memory_pool().await;
+        let dl = crate::models::Download::new(
+            "bench-progress".to_string(),
+            "https://example.com/bench.bin".to_string(),
+            "bench.bin".to_string(),
+            "/tmp/bench.bin".to_string(),
+            "/tmp/bench.bin.part".to_string(),
+            None,
+        );
+        insert_download(&pool, &dl).await.expect("insert");
+        set_status(
+            &pool,
+            "bench-progress",
+            crate::models::DownloadStatus::Downloading,
+            None,
+        )
+        .await
+        .expect("downloading status");
+
+        const ITERATIONS: u64 = 2_000;
+        let started = std::time::Instant::now();
+        for index in 0..ITERATIONS {
+            update_progress(
+                &pool,
+                "bench-progress",
+                index,
+                Some(ITERATIONS),
+                1_000_000.0,
+            )
+            .await
+            .expect("update progress");
+        }
+        let elapsed = started.elapsed();
+        println!(
+            "update_progress: {ITERATIONS} iterations in {:.3}s ({:.1} µs/update)",
+            elapsed.as_secs_f64(),
+            elapsed.as_secs_f64() * 1_000_000.0 / ITERATIONS as f64
+        );
     }
 }
