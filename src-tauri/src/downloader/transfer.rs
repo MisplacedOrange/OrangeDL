@@ -19,7 +19,7 @@ pub(super) const SEGMENTED_MIN_SIZE: u64 = 1024 * 1024;
 pub(super) const WRITE_BUFFER_SIZE: usize = 32 * 1024;
 
 const SEGMENT_CONNECTIONS: usize = 32;
-const MIN_CHUNK_SIZE: u64 = 512 * 1024;
+const MIN_CHUNK_SIZE: u64 = 256 * 1024;
 const MAX_CHUNK_SIZE: u64 = 8 * 1024 * 1024;
 const TARGET_CHUNK_COUNT: u64 = 32;
 const STATE_PERSIST_INTERVAL: usize = 4;
