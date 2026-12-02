@@ -18,6 +18,26 @@ import type {
 import { formatBytes, formatSpeed } from "../lib/format";
 
 const filenameCollator = new Intl.Collator(undefined, { sensitivity: "base" });
+const createdAtMillisCache = new Map<string, number>();
+
+function createdAtMillis(download: Download): number {
+  const cached = createdAtMillisCache.get(download.id);
+  if (cached !== undefined) return cached;
+
+  const parsed = Date.parse(download.createdAt);
+  const value = Number.isNaN(parsed) ? 0 : parsed;
+  createdAtMillisCache.set(download.id, value);
+  return value;
+}
+
+function pruneCreatedAtMillisCache(downloads: Download[]) {
+  if (createdAtMillisCache.size <= downloads.length + 128) return;
+
+  const liveIds = new Set(downloads.map((download) => download.id));
+  for (const id of createdAtMillisCache.keys()) {
+    if (!liveIds.has(id)) createdAtMillisCache.delete(id);
+  }
+}
 
 interface DownloadsPageProps {
   downloads: Download[];
@@ -293,6 +313,7 @@ export function DownloadsPage({
       : "all";
 
   const visibleDownloads = useMemo(() => {
+    pruneCreatedAtMillisCache(downloads);
     const needle = deferredSearch.trim().toLowerCase();
     const matches = downloads.filter((download) => {
       const matchesSearch =
@@ -309,11 +330,11 @@ export function DownloadsPage({
     return [...matches].sort((a, b) => {
       const pinnedOrder = Number(pinnedIds.has(b.id)) - Number(pinnedIds.has(a.id));
       if (pinnedOrder !== 0) return pinnedOrder;
-      if (sort === "oldest") return Date.parse(a.createdAt) - Date.parse(b.createdAt);
+      if (sort === "oldest") return createdAtMillis(a) - createdAtMillis(b);
       if (sort === "name") return filenameCollator.compare(a.fileName, b.fileName);
       if (sort === "size") return (b.totalBytes ?? -1) - (a.totalBytes ?? -1);
       if (sort === "progress") return b.progress - a.progress;
-      return Date.parse(b.createdAt) - Date.parse(a.createdAt);
+      return createdAtMillis(b) - createdAtMillis(a);
     });
   }, [activeSource, downloads, filter, deferredSearch, pinnedIds, sort]);
 
