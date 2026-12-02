@@ -300,6 +300,13 @@
   padding: 8px 4px 12px 0;
 }
 
+.download-table-body.is-virtual {
+  display: block;
+  position: relative;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
 .download-table.is-compact .download-table-body {
   gap: 2px;
 }
