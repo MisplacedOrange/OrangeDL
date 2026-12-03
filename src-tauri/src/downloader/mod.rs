@@ -1231,6 +1231,7 @@ impl DownloadManager {
         progress_tx: ProgressSender,
         host_limiters: Arc<RwLock<HashMap<String, Arc<Semaphore>>>>,
     ) {
+        let _ = database::clear_next_retry_at(&pool, &id).await;
         if let Ok(Some(download)) =
             database::set_status(&pool, &id, DownloadStatus::Downloading, None).await
         {
