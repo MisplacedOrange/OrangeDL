@@ -227,7 +227,7 @@ function exportFile(fileName: string, mimeType: string, body: string) {
   document.body.appendChild(link);
   link.click();
   link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(href), 0);
+  window.setTimeout(() => URL.revokeObjectURL(href), 1_000);
 }
 
 function parseImportDefinitions(text: string): StartDownloadRequest[] {
