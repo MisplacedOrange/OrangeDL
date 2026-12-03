@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2025 MisplacedOrange
 // SPDX-License-Identifier: GPL-3.0-only
 
-import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { clsx } from "clsx";
 import type { PreflightResult, StartDownloadRequest } from "../lib/types";
 import { orangeApi } from "../lib/tauri";
@@ -42,7 +42,7 @@ function extractUrls(text: string): string[] {
   return text.split(/[\n\r]+/).map((l) => l.trim()).filter(Boolean);
 }
 
-export function AddDownloadModal({
+export const AddDownloadModal = memo(function AddDownloadModal({
   open,
   initialUrl = "",
   defaultDirectory = "",
@@ -344,4 +344,4 @@ export function AddDownloadModal({
       </form>
     </div>
   );
-}
+});
