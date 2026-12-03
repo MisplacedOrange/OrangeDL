@@ -404,8 +404,9 @@ export function DownloadsPage({
       const matchesType = activeType === "all" || fileTypeName(download.fileName) === activeType;
       return matchesSearch && matchesFilter && matchesSource && matchesType;
     });
-    if (sort === "newest" && pinnedIds.size === 0) return matches;
-
+    if (sort === "newest" && pinnedIds.size === 0) {
+      return matches;
+    }
     return [...matches].sort((a, b) => {
       const pinnedOrder = Number(pinnedIds.has(b.id)) - Number(pinnedIds.has(a.id));
       if (pinnedOrder !== 0) return pinnedOrder;
