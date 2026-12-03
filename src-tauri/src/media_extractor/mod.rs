@@ -230,7 +230,7 @@ pub async fn download_ytdlp_binary(app: &AppHandle, client: &Client) -> Result<P
     let temp_path = ytdlp_dir.join(format!("{asset_name}.download"));
     let actual_result: Result<String> = async {
         let file = tokio::fs::File::create(&temp_path).await?;
-        let mut file = BufWriter::with_capacity(64 * 1024, file);
+        let mut file = BufWriter::with_capacity(256 * 1024, file);
         let mut hasher = Sha256::new();
         let mut stream = response.bytes_stream();
 
