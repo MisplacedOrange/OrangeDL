@@ -78,6 +78,8 @@ interface DownloadsPageProps {
 type FilterId = "all" | "active" | "completed" | "failed";
 type SortId = "newest" | "oldest" | "name" | "size" | "progress";
 
+const ACTIVE_STATUSES = new Set(["queued", "downloading", "paused"]);
+
 const filters: Array<{ id: FilterId; label: string }> = [
   { id: "all", label: "All" },
   { id: "active", label: "Active" },
@@ -294,7 +296,7 @@ export function DownloadsPage({
     let totalBytes = 0;
     let unknownSizeCount = 0;
     for (const download of downloads) {
-      if (!["queued", "downloading", "paused"].includes(download.status)) continue;
+      if (!ACTIVE_STATUSES.has(download.status)) continue;
       if (download.totalBytes && download.totalBytes > 0) {
         totalBytes += download.totalBytes;
         downloadedBytes += Math.min(download.downloadedBytes, download.totalBytes);
@@ -335,7 +337,7 @@ export function DownloadsPage({
         download.url.toLowerCase().includes(needle);
       const matchesFilter =
         filter === "all" ||
-        (filter === "active" && ["queued", "downloading", "paused"].includes(download.status)) ||
+        (filter === "active" && ACTIVE_STATUSES.has(download.status)) ||
         download.status === filter;
       const matchesSource = activeSource === "all" || downloadSourceName(download) === activeSource;
       return matchesSearch && matchesFilter && matchesSource;
@@ -367,7 +369,7 @@ export function DownloadsPage({
     let completed = 0;
     let failed = 0;
     for (const download of downloads) {
-      if (["queued", "downloading", "paused"].includes(download.status)) active += 1;
+      if (ACTIVE_STATUSES.has(download.status)) active += 1;
       if (download.status === "completed") completed += 1;
       if (download.status === "failed") failed += 1;
     }
