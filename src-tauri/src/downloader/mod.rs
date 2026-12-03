@@ -708,7 +708,7 @@ impl DownloadManager {
 
         let computed = compute_sha256(Path::new(&download.destination)).await?;
         if let Some(expected) = expected.as_deref() {
-            let _ = database::set_download_checksum(&self.pool, id, Some(expected)).await?;
+            database::set_download_checksum(&self.pool, id, Some(expected)).await?;
         }
 
         Ok(ChecksumResult {
