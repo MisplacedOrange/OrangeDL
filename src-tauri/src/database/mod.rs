@@ -329,8 +329,6 @@ pub async fn update_progress(
         SET downloaded_bytes = ?,
             total_bytes = COALESCE(?, total_bytes),
             speed_bps = ?,
-            status = 'downloading',
-            error = NULL,
             updated_at = ?
         WHERE id = ? AND status = 'downloading'
         RETURNING id, total_bytes, downloaded_bytes, status, speed_bps, updated_at
