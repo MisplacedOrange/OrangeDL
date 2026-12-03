@@ -313,7 +313,7 @@ export function DownloadsPage({
   const sourceOptions = useMemo(() => {
     const counts = new Map<string, number>();
     for (const download of downloads) {
-      const name = sourceName(download.url);
+      const name = downloadSourceName(download);
       counts.set(name, (counts.get(name) ?? 0) + 1);
     }
     return [...counts]
