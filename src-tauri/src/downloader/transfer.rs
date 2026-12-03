@@ -255,10 +255,12 @@ pub(super) async fn download_segmented(
 ) -> Result<SegmentedExit> {
     let layout = SegmentLayout::new(total_bytes);
     let state_path = state_path_for(temp_path);
-    let state = match tokio::fs::read(&state_path).await {
-        Ok(bytes) => SegmentState::deserialize(&bytes, total_bytes)
-            .unwrap_or_else(|| SegmentState::fresh(layout, contiguous_prefix_bytes)),
-        Err(_) => SegmentState::fresh(layout, contiguous_prefix_bytes),
+    let (state, state_is_current) = match tokio::fs::read(&state_path).await {
+        Ok(bytes) => match SegmentState::deserialize(&bytes, total_bytes) {
+            Some(state) => (state, true),
+            None => (SegmentState::fresh(layout, contiguous_prefix_bytes), false),
+        },
+        Err(_) => (SegmentState::fresh(layout, contiguous_prefix_bytes), false),
     };
 
     let initial_bitmap = state.bitmap.clone();
@@ -276,7 +278,9 @@ pub(super) async fn download_segmented(
         }
     }
 
-    persist_state(&state_path, &state).await?;
+    if !state_is_current {
+        persist_state(&state_path, &state).await?;
+    }
 
     let if_range = etag
         .filter(|value| !value.starts_with("W/"))
