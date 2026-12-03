@@ -61,6 +61,7 @@ export interface UpdateDownloadOptionsRequest {
   id: string;
   speedLimitBps?: number | null;
   clearSpeedLimit?: boolean;
+  maxRetries?: number | null;
 }
 
 export interface ChecksumResult {
