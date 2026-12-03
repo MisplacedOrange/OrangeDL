@@ -396,6 +396,8 @@ impl DownloadManager {
             settings.auto_open_folder_on_completion,
         )
         .await?;
+        database::set_organize_downloads_by_type(&self.pool, settings.organize_downloads_by_type)
+            .await?;
         database::set_history_retention_days(&self.pool, settings.history_retention_days).await?;
         database::set_history_max_rows(&self.pool, settings.history_max_rows).await?;
         database::set_first_run_completed(&self.pool, settings.first_run_completed).await?;
@@ -423,6 +425,13 @@ impl DownloadManager {
             .map(ToOwned::to_owned)
             .unwrap_or_else(|| guess_file_name(&parsed_url, &id));
         let file_name = sanitize_file_name(&guessed_name, &id);
+        let directory = if settings.organize_downloads_by_type {
+            let categorized = directory.join(download_type_directory(&file_name));
+            tokio::fs::create_dir_all(&categorized).await?;
+            categorized
+        } else {
+            directory
+        };
         let destination = reserve_unique_destination(&directory, &file_name).await?;
         let temp_path = part_path_for(&destination);
 
@@ -2085,6 +2094,26 @@ fn guess_file_name(url: &Url, id: &str) -> String {
                 .map(|segment| percent_decode(segment).unwrap_or_else(|| segment.to_owned()))
         })
         .unwrap_or_else(|| format!("download-{}.bin", &id[..8]))
+}
+
+fn download_type_directory(file_name: &str) -> &'static str {
+    let extension = Path::new(file_name)
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+
+    match extension.as_str() {
+        "mp4" | "mkv" | "avi" | "mov" | "webm" | "m4v" => "Videos",
+        "mp3" | "flac" | "wav" | "ogg" | "opus" | "m4a" | "aac" => "Audio",
+        "jpg" | "jpeg" | "png" | "gif" | "webp" | "avif" | "bmp" | "svg" => "Images",
+        "zip" | "rar" | "7z" | "tar" | "gz" | "bz2" | "xz" | "zst" => "Archives",
+        "pdf" | "doc" | "docx" | "txt" | "md" | "xls" | "xlsx" | "ppt" | "pptx" | "csv" => {
+            "Documents"
+        }
+        "exe" | "msi" | "dmg" | "pkg" | "deb" | "rpm" | "appimage" => "Programs",
+        _ => "Other",
+    }
 }
 
 fn sanitize_file_name(input: &str, id: &str) -> String {

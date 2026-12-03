@@ -24,6 +24,7 @@ const KEY_NOTIFICATIONS_ENABLED: &str = "notifications_enabled";
 const KEY_NOTIFICATION_SOUND: &str = "notification_sound";
 const KEY_BACKGROUND_UPDATE_NOTIFICATIONS: &str = "background_update_notifications";
 const KEY_AUTO_OPEN_FOLDER_ON_COMPLETION: &str = "auto_open_folder_on_completion";
+const KEY_ORGANIZE_DOWNLOADS_BY_TYPE: &str = "organize_downloads_by_type";
 const KEY_HISTORY_RETENTION_DAYS: &str = "history_retention_days";
 const KEY_HISTORY_MAX_ROWS: &str = "history_max_rows";
 const KEY_FIRST_RUN_COMPLETED: &str = "first_run_completed";
@@ -572,6 +573,7 @@ pub async fn get_app_settings(pool: &SqlitePool, app: &AppHandle) -> Result<AppS
         notification_sound: get_bool(KEY_NOTIFICATION_SOUND, false),
         background_update_notifications: get_bool(KEY_BACKGROUND_UPDATE_NOTIFICATIONS, false),
         auto_open_folder_on_completion: get_bool(KEY_AUTO_OPEN_FOLDER_ON_COMPLETION, false),
+        organize_downloads_by_type: get_bool(KEY_ORGANIZE_DOWNLOADS_BY_TYPE, false),
         history_retention_days: get_u32(KEY_HISTORY_RETENTION_DAYS),
         history_max_rows: get_u32(KEY_HISTORY_MAX_ROWS),
         first_run_completed: get_bool(KEY_FIRST_RUN_COMPLETED, false),
@@ -651,6 +653,10 @@ pub async fn set_background_update_notifications(pool: &SqlitePool, value: bool)
 
 pub async fn set_auto_open_folder_on_completion(pool: &SqlitePool, value: bool) -> Result<()> {
     set_bool_setting(pool, KEY_AUTO_OPEN_FOLDER_ON_COMPLETION, value).await
+}
+
+pub async fn set_organize_downloads_by_type(pool: &SqlitePool, value: bool) -> Result<()> {
+    set_bool_setting(pool, KEY_ORGANIZE_DOWNLOADS_BY_TYPE, value).await
 }
 
 pub async fn set_history_retention_days(pool: &SqlitePool, value: Option<u32>) -> Result<()> {
