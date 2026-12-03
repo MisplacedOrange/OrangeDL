@@ -438,6 +438,14 @@ pub async fn increment_retry_count(pool: &SqlitePool, id: &str) -> Result<u32> {
     Ok(count.max(0) as u32)
 }
 
+pub async fn get_temp_path(pool: &SqlitePool, id: &str) -> Result<Option<String>> {
+    sqlx::query_scalar("SELECT temp_path FROM downloads WHERE id = ?")
+        .bind(id)
+        .fetch_optional(pool)
+        .await
+        .map_err(Into::into)
+}
+
 pub async fn delete_download(pool: &SqlitePool, id: &str) -> Result<()> {
     sqlx::query("DELETE FROM downloads WHERE id = ?")
         .bind(id)

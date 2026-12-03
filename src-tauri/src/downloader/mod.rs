@@ -1621,8 +1621,8 @@ impl DownloadManager {
         let status = control.requested_status();
 
         if status == DownloadStatus::Cancelled {
-            if let Ok(Some(download)) = database::get_download(pool, id).await {
-                remove_partial_files(Path::new(&download.temp_path)).await;
+            if let Ok(Some(temp_path)) = database::get_temp_path(pool, id).await {
+                remove_partial_files(Path::new(&temp_path)).await;
             }
         }
 
