@@ -362,17 +362,15 @@ export function DownloadsPage({
     scrollMargin: 31,
   });
 
-  const filterCounts = useMemo(() => {
-    let active = 0;
-    let completed = 0;
-    let failed = 0;
-    for (const download of downloads) {
-      if (["queued", "downloading", "paused"].includes(download.status)) active += 1;
-      if (download.status === "completed") completed += 1;
-      if (download.status === "failed") failed += 1;
-    }
-    return { all: downloads.length, active, completed, failed };
-  }, [downloads]);
+  const filterCounts = useMemo(
+    () => ({
+      all: summary.total,
+      active: summary.active,
+      completed: summary.completed,
+      failed: summary.failed,
+    }),
+    [summary],
+  );
 
   // --- Effects ---------------------------------------------------------------
 
