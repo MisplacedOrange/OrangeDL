@@ -1632,19 +1632,20 @@ impl DownloadManager {
     }
 
     pub async fn move_download(&self, id: &str, new_directory: &str) -> Result<Download> {
-        let download = database::get_download(&self.pool, id)
-            .await?
-            .ok_or(DownloadError::NotFound)?;
+        let (stored_destination, stored_file_name, status) =
+            database::get_transfer_location(&self.pool, id)
+                .await?
+                .ok_or(DownloadError::NotFound)?;
 
-        if download.status != DownloadStatus::Completed {
-            return Err(DownloadError::InvalidState(download.status));
+        if status != DownloadStatus::Completed {
+            return Err(DownloadError::InvalidState(status));
         }
 
-        let destination = PathBuf::from(&download.destination);
+        let destination = PathBuf::from(&stored_destination);
         let file_name = destination
             .file_name()
             .and_then(|n| n.to_str())
-            .unwrap_or(&download.file_name)
+            .unwrap_or(&stored_file_name)
             .to_owned();
 
         let target_dir = absolute_path(PathBuf::from(new_directory.trim()))?;
@@ -1668,15 +1669,15 @@ impl DownloadManager {
     }
 
     pub async fn rename_download(&self, id: &str, new_name: &str) -> Result<Download> {
-        let download = database::get_download(&self.pool, id)
+        let (stored_destination, _, status) = database::get_transfer_location(&self.pool, id)
             .await?
             .ok_or(DownloadError::NotFound)?;
 
-        if download.status != DownloadStatus::Completed {
-            return Err(DownloadError::InvalidState(download.status));
+        if status != DownloadStatus::Completed {
+            return Err(DownloadError::InvalidState(status));
         }
 
-        let destination = PathBuf::from(&download.destination);
+        let destination = PathBuf::from(&stored_destination);
         let dir = destination.parent().unwrap_or(Path::new("."));
         let sanitized = sanitize_file_name(new_name.trim(), id);
         let new_destination = unique_destination(dir, &sanitized).await?;

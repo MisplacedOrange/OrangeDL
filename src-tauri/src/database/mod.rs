@@ -728,6 +728,28 @@ pub async fn update_download_filename(pool: &SqlitePool, id: &str, file_name: &s
     Ok(())
 }
 
+pub async fn get_transfer_location(
+    pool: &SqlitePool,
+    id: &str,
+) -> Result<Option<(String, String, DownloadStatus)>> {
+    sqlx::query("SELECT destination, file_name, status FROM downloads WHERE id = ?")
+        .bind(id)
+        .try_map(|row: SqliteRow| {
+            let status_text: String = row.try_get("status")?;
+            let status = status_text.parse().map_err(|_| {
+                sqlx::Error::Decode(format!("invalid download status: {status_text}").into())
+            })?;
+            Ok((
+                row.try_get("destination")?,
+                row.try_get("file_name")?,
+                status,
+            ))
+        })
+        .fetch_optional(pool)
+        .await
+        .map_err(Into::into)
+}
+
 pub async fn update_download_destination(
     pool: &SqlitePool,
     id: &str,
