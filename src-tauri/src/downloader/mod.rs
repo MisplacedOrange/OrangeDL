@@ -251,7 +251,11 @@ impl DownloadManager {
                     }
                     DownloadStatus::Completed => {
                         let _ = app_for_events.emit("download-finished", &download);
-                        if notifications_enabled(&event_pool, &app_for_events).await {
+                        let (notifications, auto_open) =
+                            database::get_completion_preferences(&event_pool)
+                                .await
+                                .unwrap_or((true, false));
+                        if notifications {
                             let _ = app_for_events
                                 .notification()
                                 .builder()
@@ -259,7 +263,7 @@ impl DownloadManager {
                                 .body(&download.file_name)
                                 .show();
                         }
-                        if auto_open_folder_on_completion(&event_pool, &app_for_events).await {
+                        if auto_open {
                             let _ = app_for_events
                                 .opener()
                                 .reveal_item_in_dir(&download.destination);
@@ -267,7 +271,10 @@ impl DownloadManager {
                     }
                     DownloadStatus::Failed => {
                         let _ = app_for_events.emit("download-status", &download);
-                        if notifications_enabled(&event_pool, &app_for_events).await {
+                        if database::get_notifications_enabled(&event_pool)
+                            .await
+                            .unwrap_or(true)
+                        {
                             let error = download.error.as_deref().unwrap_or("unknown error");
                             let _ = app_for_events
                                 .notification()
@@ -1838,20 +1845,6 @@ fn normalize_sha256(value: &str) -> Result<String> {
         ));
     }
     Ok(normalized)
-}
-
-async fn notifications_enabled(pool: &SqlitePool, app: &AppHandle) -> bool {
-    database::get_app_settings(pool, app)
-        .await
-        .map(|settings| settings.notifications_enabled)
-        .unwrap_or(true)
-}
-
-async fn auto_open_folder_on_completion(pool: &SqlitePool, app: &AppHandle) -> bool {
-    database::get_app_settings(pool, app)
-        .await
-        .map(|settings| settings.auto_open_folder_on_completion)
-        .unwrap_or(false)
 }
 
 fn trim_version_prefix(value: &str) -> String {
