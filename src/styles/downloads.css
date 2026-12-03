@@ -285,7 +285,11 @@
 }
 
 .download-table-header {
+  position: sticky;
+  top: 0;
+  z-index: 3;
   height: 30px;
+  background: var(--color-client, var(--color-surface));
   border-bottom: var(--border-card) solid var(--color-border-strong);
   color: var(--color-text-secondary);
   font-size: 12px;
@@ -1200,4 +1204,23 @@
   background: transparent;
   font-family: var(--font-mono);
   padding: 0;
+}
+
+
+.download-header-sort {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  text-align: left;
+  padding: 0;
+  cursor: pointer;
+}
+
+.download-header-sort:hover,
+.download-header-sort.active {
+  color: var(--color-text-primary);
 }

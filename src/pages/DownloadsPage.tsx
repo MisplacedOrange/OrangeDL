@@ -755,11 +755,17 @@ export function DownloadsPage({
 
       <div ref={tableRef} className={clsx("download-table min-h-0 flex-1 overflow-auto", compact && "is-compact")}>
         <div className="download-table-header">
-          <span>Name</span>
-          <span>Size</span>
-          <span>Progress</span>
+          <button type="button" className={clsx("download-header-sort", sort === "name" && "active")} onClick={() => setSort("name")}>Name</button>
+          <button type="button" className={clsx("download-header-sort", sort === "size" && "active")} onClick={() => setSort("size")}>Size</button>
+          <button type="button" className={clsx("download-header-sort", sort === "progress" && "active")} onClick={() => setSort("progress")}>Progress</button>
           <span>Speed</span>
-          <span>Added</span>
+          <button
+            type="button"
+            className={clsx("download-header-sort", (sort === "newest" || sort === "oldest") && "active")}
+            onClick={() => setSort((current) => current === "oldest" ? "newest" : "oldest")}
+          >
+            Added {sort === "oldest" ? "↑" : sort === "newest" ? "↓" : ""}
+          </button>
           <span>Actions</span>
         </div>
 
