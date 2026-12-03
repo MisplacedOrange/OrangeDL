@@ -14,6 +14,7 @@ import type {
   StartVideoDownloadRequest,
   UpdateCheckResult,
   UpdateDownloadOptionsRequest,
+  BatchStartDownloadResult,
   VideoInfo,
   YtDlpStatus,
 } from "./types";
@@ -24,6 +25,9 @@ export const orangeApi = {
   // Downloads
   startDownload(request: StartDownloadRequest) {
     return invoke<Download>("start_download", { request });
+  },
+  startDownloads(requests: StartDownloadRequest[]) {
+    return invoke<BatchStartDownloadResult[]>("start_downloads", { requests });
   },
   pauseDownload(id: string) {
     return invoke<Download>("pause_download", { id });

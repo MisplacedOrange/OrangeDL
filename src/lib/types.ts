@@ -57,6 +57,12 @@ export interface StartDownloadRequest {
   speedLimitBps?: number | null;
 }
 
+export interface BatchStartDownloadResult {
+  url: string;
+  download: Download | null;
+  error: string | null;
+}
+
 export interface UpdateDownloadOptionsRequest {
   id: string;
   speedLimitBps?: number | null;

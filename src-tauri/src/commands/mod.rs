@@ -3,8 +3,9 @@
 
 use crate::media_extractor::{self, VideoInfo, YtDlpStatus};
 use crate::models::{
-    AppSettings, ChecksumResult, Download, PreflightResult, StartDownloadRequest,
-    StartVideoDownloadRequest, UpdateCheckResult, UpdateDownloadOptionsRequest,
+    AppSettings, BatchStartDownloadResult, ChecksumResult, Download, PreflightResult,
+    StartDownloadRequest, StartVideoDownloadRequest, UpdateCheckResult,
+    UpdateDownloadOptionsRequest,
 };
 use crate::AppState;
 use tauri::{AppHandle, State};
@@ -19,6 +20,33 @@ pub async fn start_download(
         .start_download(request)
         .await
         .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn start_downloads(
+    state: State<'_, AppState>,
+    requests: Vec<StartDownloadRequest>,
+) -> Result<Vec<BatchStartDownloadResult>, String> {
+    let outcomes = futures_util::future::join_all(requests.into_iter().map(|request| {
+        let manager = state.manager.clone();
+        async move {
+            let url = request.url.clone();
+            match manager.start_download(request).await {
+                Ok(download) => BatchStartDownloadResult {
+                    url,
+                    download: Some(download),
+                    error: None,
+                },
+                Err(error) => BatchStartDownloadResult {
+                    url,
+                    download: None,
+                    error: Some(error.to_string()),
+                },
+            }
+        }
+    }))
+    .await;
+    Ok(outcomes)
 }
 
 #[tauri::command]

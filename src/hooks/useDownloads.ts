@@ -259,12 +259,12 @@ export function useDownloads(pushToast: PushToast) {
 
   const startDownloads = useCallback(
     async (requests: StartDownloadRequest[]) => {
-      const results = await Promise.allSettled(requests.map((r) => orangeApi.startDownload(r)));
+      const results = await orangeApi.startDownloads(requests);
       let added = 0;
       let failed = 0;
       for (const result of results) {
-        if (result.status === "fulfilled") {
-          upsertDownload(result.value);
+        if (result.download) {
+          upsertDownload(result.download);
           added++;
         } else {
           failed++;
