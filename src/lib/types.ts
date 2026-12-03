@@ -26,6 +26,7 @@ export interface Download {
   error: string | null;
   createdAt: string;
   updatedAt: string;
+  queuedAt: string | null;
   speedLimitBps: number | null;
   retryCount: number;
   maxRetries: number;
