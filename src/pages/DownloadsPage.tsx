@@ -403,6 +403,13 @@ export function DownloadsPage({
     };
   }, []);
 
+  useEffect(() => {
+    document.title = summary.active > 0 ? `(${summary.active}) OrangeDL` : "OrangeDL";
+    return () => {
+      document.title = "OrangeDL";
+    };
+  }, [summary.active]);
+
   // Close the More menu on outside click or Escape
   useEffect(() => {
     if (!menuOpen) return;
