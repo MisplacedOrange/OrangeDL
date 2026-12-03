@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 use tokio::fs::OpenOptions;
-use tokio::io::{AsyncSeekExt, AsyncWriteExt};
+use tokio::io::{AsyncSeekExt, AsyncWriteExt, BufWriter};
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 use url::Url;
@@ -360,10 +360,11 @@ pub(super) async fn download_segmented(
 }
 
 async fn run_worker(shared: Arc<WorkerShared>) -> Result<bool> {
-    let mut file = OpenOptions::new()
+    let file = OpenOptions::new()
         .write(true)
         .open(&shared.temp_path)
         .await?;
+    let mut file = BufWriter::with_capacity(WRITE_BUFFER_SIZE, file);
 
     loop {
         if shared.worker_token.is_cancelled() {
@@ -392,7 +393,7 @@ async fn run_worker(shared: Arc<WorkerShared>) -> Result<bool> {
 
 async fn download_chunk(
     shared: Arc<WorkerShared>,
-    file: &mut tokio::fs::File,
+    file: &mut BufWriter<tokio::fs::File>,
     index: usize,
 ) -> Result<bool> {
     let (start, end) = shared.layout.chunk_range(index);
