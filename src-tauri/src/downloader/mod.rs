@@ -1307,22 +1307,14 @@ impl DownloadManager {
                             delay.as_secs()
                         );
 
-                        let _ = database::increment_retry_count(&pool, &id).await;
                         let retry_at = (chrono::Utc::now()
                             + chrono::Duration::from_std(delay)
                                 .unwrap_or(chrono::Duration::seconds(10)))
                         .to_rfc3339();
-                        let _ = database::set_next_retry_at(&pool, &id, &retry_at).await;
 
-                        if let Ok(Some(mut download)) = database::set_status(
-                            &pool,
-                            &id,
-                            DownloadStatus::Downloading,
-                            Some(&message),
-                        )
-                        .await
+                        if let Ok(Some(download)) =
+                            database::schedule_download_retry(&pool, &id, &retry_at, &message).await
                         {
-                            download.error = Some(message);
                             publish_full(&progress_tx, download).await;
                         }
 
