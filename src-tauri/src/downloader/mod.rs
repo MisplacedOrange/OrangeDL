@@ -28,7 +28,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
 use tokio::fs::OpenOptions;
 use tokio::io::{AsyncWriteExt, BufWriter};
-use tokio::sync::{mpsc, Notify};
+use tokio::sync::{mpsc, Mutex, Notify};
 use tokio_util::sync::CancellationToken;
 use url::{Host, Url};
 use uuid::Uuid;
@@ -204,6 +204,7 @@ pub struct DownloadManager {
     tasks: Arc<RwLock<HashMap<String, RunningDownload>>>,
     progress_tx: ProgressSender,
     notify: Arc<Notify>,
+    start_insert_lock: Mutex<()>,
 }
 
 impl DownloadManager {
@@ -313,6 +314,7 @@ impl DownloadManager {
             tasks: Arc::new(RwLock::new(HashMap::new())),
             progress_tx,
             notify: Arc::new(Notify::new()),
+            start_insert_lock: Mutex::new(()),
         }
     }
 
@@ -377,15 +379,6 @@ impl DownloadManager {
         validate_download_url_nonblocking(&parsed_url).await?;
 
         let normalized_url = parsed_url.to_string();
-        if let Some(existing) =
-            database::find_active_download_by_url(&self.pool, &normalized_url).await?
-        {
-            return Err(DownloadError::Config(format!(
-                "already downloading {} as {}",
-                normalized_url, existing.file_name
-            )));
-        }
-
         let id = Uuid::new_v4().to_string();
         let settings = self.app_settings().await?;
         let directory = prepare_download_directory(
@@ -428,11 +421,21 @@ impl DownloadManager {
                 .or(settings.default_speed_limit_bps),
         );
 
-        download.max_retries = settings.default_max_retries.max(1);
-
-        if let Err(error) = database::insert_download(&self.pool, &download).await {
-            release_destination_claim(&temp_path).await;
-            return Err(error);
+        {
+            let _guard = self.start_insert_lock.lock().await;
+            if let Some(existing) =
+                database::find_active_download_by_url(&self.pool, &download.url).await?
+            {
+                release_destination_claim(&temp_path).await;
+                return Err(DownloadError::Config(format!(
+                    "already downloading {} as {}",
+                    download.url, existing.file_name
+                )));
+            }
+            if let Err(error) = database::insert_download(&self.pool, &download).await {
+                release_destination_claim(&temp_path).await;
+                return Err(error);
+            }
         }
         publish_full(&self.progress_tx, download.clone()).await;
         self.notify.notify_one();
