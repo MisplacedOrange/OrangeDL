@@ -438,13 +438,28 @@ pub async fn increment_retry_count(pool: &SqlitePool, id: &str) -> Result<u32> {
     Ok(count.max(0) as u32)
 }
 
-pub async fn delete_download(pool: &SqlitePool, id: &str) -> Result<()> {
-    sqlx::query("DELETE FROM downloads WHERE id = ?")
-        .bind(id)
-        .execute(pool)
-        .await?;
-
-    Ok(())
+pub async fn delete_terminal_download(
+    pool: &SqlitePool,
+    id: &str,
+) -> Result<Option<(String, DownloadStatus)>> {
+    sqlx::query(
+        r#"
+        DELETE FROM downloads
+        WHERE id = ? AND status IN ('completed', 'failed', 'cancelled')
+        RETURNING temp_path, status
+        "#,
+    )
+    .bind(id)
+    .try_map(|row: SqliteRow| {
+        let status_text: String = row.try_get("status")?;
+        let status = status_text.parse().map_err(|_| {
+            sqlx::Error::Decode(format!("invalid download status: {status_text}").into())
+        })?;
+        Ok((row.try_get("temp_path")?, status))
+    })
+    .fetch_optional(pool)
+    .await
+    .map_err(Into::into)
 }
 
 pub async fn set_all_downloading_and_queued_to_paused(pool: &SqlitePool) -> Result<Vec<String>> {
