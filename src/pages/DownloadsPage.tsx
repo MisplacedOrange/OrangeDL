@@ -553,7 +553,7 @@ export function DownloadsPage({
       className={clsx("relative flex h-full flex-col bg-client", dragActive && "drag-active")}
       onDragOver={(event) => {
         event.preventDefault();
-        setDragActive(true);
+        if (!dragActive) setDragActive(true);
       }}
       onDragLeave={() => setDragActive(false)}
       onDrop={handleDrop}
