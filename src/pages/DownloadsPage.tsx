@@ -746,23 +746,19 @@ export function DownloadsPage({
           </label>
         ) : null}
 
-        {typeOptions.length > 1 ? (
-          <label className="download-sort download-type-filter">
-            <span className="sr-only">Filter downloads by file type</span>
-            <select
-              value={activeType}
-              onChange={(event) => setTypeFilter(event.target.value)}
-              aria-label="Filter downloads by file type"
-            >
-              <option value="all">All types ({downloads.length})</option>
-              {typeOptions.map((option) => (
-                <option key={option.name} value={option.name}>
-                  {option.name} ({option.count})
-                </option>
-              ))}
-            </select>
-          </label>
-        ) : null}
+        {(search || filter !== "all" || activeSource !== "all") && (
+          <button
+            type="button"
+            className="toolbar-btn"
+            onClick={() => {
+              setSearch("");
+              setFilter("all");
+              setSource("all");
+            }}
+          >
+            Reset filters
+          </button>
+        )}
 
         <div className="toolbar-cluster">
           {hasActive && (
