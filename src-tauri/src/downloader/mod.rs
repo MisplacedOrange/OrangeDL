@@ -1660,9 +1660,6 @@ impl DownloadManager {
             .unwrap_or(&file_name)
             .to_owned();
         database::update_download_destination(&self.pool, id, &new_dest_str, &new_file_name)
-            .await?;
-
-        database::get_download(&self.pool, id)
             .await?
             .ok_or(DownloadError::NotFound)
     }
@@ -1690,9 +1687,6 @@ impl DownloadManager {
             .unwrap_or(&sanitized)
             .to_owned();
         database::update_download_destination(&self.pool, id, &new_dest_str, &new_file_name)
-            .await?;
-
-        database::get_download(&self.pool, id)
             .await?
             .ok_or(DownloadError::NotFound)
     }

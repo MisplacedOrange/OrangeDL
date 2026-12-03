@@ -733,15 +733,27 @@ pub async fn update_download_destination(
     id: &str,
     destination: &str,
     file_name: &str,
-) -> Result<()> {
-    sqlx::query("UPDATE downloads SET destination = ?, file_name = ?, updated_at = ? WHERE id = ?")
-        .bind(destination)
-        .bind(file_name)
-        .bind(now())
-        .bind(id)
-        .execute(pool)
-        .await?;
-    Ok(())
+) -> Result<Option<Download>> {
+    sqlx::query(
+        r#"
+        UPDATE downloads
+        SET destination = ?, file_name = ?, updated_at = ?
+        WHERE id = ?
+        RETURNING id, url, file_name, destination, temp_path, total_bytes, downloaded_bytes,
+                  status, speed_bps, error, created_at, updated_at, speed_limit_bps,
+                  COALESCE(retry_count, 0) as retry_count,
+                  COALESCE(max_retries, 3) as max_retries,
+                  checksum_sha256
+        "#,
+    )
+    .bind(destination)
+    .bind(file_name)
+    .bind(now())
+    .bind(id)
+    .try_map(download_from_row)
+    .fetch_optional(pool)
+    .await
+    .map_err(Into::into)
 }
 
 pub async fn set_next_retry_at(pool: &SqlitePool, id: &str, retry_at: &str) -> Result<()> {
