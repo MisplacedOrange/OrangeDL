@@ -1552,13 +1552,15 @@ impl DownloadManager {
                 last_limit_refresh = Instant::now();
             }
 
-            throttle_if_needed(
-                effective_limit_bps,
-                downloaded_bytes.saturating_sub(session_start_bytes),
-                session_started,
-                control,
-            )
-            .await?;
+            if effective_limit_bps.is_some() {
+                throttle_if_needed(
+                    effective_limit_bps,
+                    downloaded_bytes.saturating_sub(session_start_bytes),
+                    session_started,
+                    control,
+                )
+                .await?;
+            }
 
             if control.token.is_cancelled() {
                 file.flush().await?;
