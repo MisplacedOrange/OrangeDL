@@ -246,6 +246,14 @@ pub async fn get_download(pool: &SqlitePool, id: &str) -> Result<Option<Download
     Ok(row)
 }
 
+pub async fn get_downloading_urls(pool: &SqlitePool) -> Result<Vec<String>> {
+    let rows: Vec<(String,)> =
+        sqlx::query_as("SELECT url FROM downloads WHERE status = 'downloading'")
+            .fetch_all(pool)
+            .await?;
+    Ok(rows.into_iter().map(|(url,)| url).collect())
+}
+
 pub async fn get_next_queued(pool: &SqlitePool, limit: u32) -> Result<Vec<Download>> {
     let rows = sqlx::query(
         r#"

@@ -5,10 +5,13 @@ use crate::database;
 use crate::downloader::DownloadManager;
 use crate::models::ExecutorSummary;
 use sqlx::SqlitePool;
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::AppHandle;
 use tokio::sync::Notify;
+
+const MAX_DOWNLOADS_PER_HOST: usize = 2;
 
 pub struct DownloadExecutor {
     app: AppHandle,
@@ -64,8 +67,26 @@ impl DownloadExecutor {
             let slots = (max_concurrent - active_count) as u32;
             match database::get_next_queued(&self.pool, slots).await {
                 Ok(queued) => {
+                    let active_urls = database::get_downloading_urls(&self.pool)
+                        .await
+                        .unwrap_or_default();
+                    let mut host_counts = HashMap::new();
+                    for url in &active_urls {
+                        if let Some(host) = queue_host_key(url) {
+                            *host_counts.entry(host).or_insert(0_usize) += 1;
+                        }
+                    }
+
                     for download in queued {
-                        self.manager.spawn_queued_download(download.id);
+                        let Some(host) = queue_host_key(&download.url) else {
+                            self.manager.spawn_queued_download(download.id);
+                            continue;
+                        };
+                        let count = host_counts.entry(host).or_insert(0);
+                        if *count < MAX_DOWNLOADS_PER_HOST {
+                            *count += 1;
+                            self.manager.spawn_queued_download(download.id);
+                        }
                     }
                 }
                 Err(e) => eprintln!("OrangeDL executor queue error: {e}"),
@@ -91,6 +112,16 @@ impl DownloadExecutor {
             }
         }
     }
+}
+
+fn queue_host_key(url: &str) -> Option<String> {
+    let parsed = url::Url::parse(url).ok()?;
+    Some(format!(
+        "{}://{}:{}",
+        parsed.scheme(),
+        parsed.host_str()?,
+        parsed.port_or_known_default().unwrap_or_default()
+    ))
 }
 
 fn build_tray_tooltip(summary: &ExecutorSummary) -> String {
