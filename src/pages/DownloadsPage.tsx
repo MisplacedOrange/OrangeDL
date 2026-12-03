@@ -281,13 +281,7 @@ export function DownloadsPage({
 
   // --- Derived state ---------------------------------------------------------
 
-  const totalSpeed = useMemo(
-    () =>
-      downloads
-        .filter((d) => d.status === "downloading")
-        .reduce((total, d) => total + d.speedBps, 0),
-    [downloads],
-  );
+  const totalSpeed = summary.totalSpeedBps;
 
   const aggregateProgress = useMemo(() => {
     let downloadedBytes = 0;

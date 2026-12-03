@@ -249,9 +249,10 @@ export function useDownloads(pushToast: PushToast) {
         }
         if (download.status === "completed") total.completed += 1;
         if (download.status === "failed") total.failed += 1;
+        if (download.status === "downloading") total.totalSpeedBps += download.speedBps;
         return total;
       },
-      { total: 0, active: 0, completed: 0, failed: 0 },
+      { total: 0, active: 0, completed: 0, failed: 0, totalSpeedBps: 0 },
     );
   }, [downloads]);
 

@@ -48,6 +48,7 @@ export interface DownloadSummary {
   active: number;
   completed: number;
   failed: number;
+  totalSpeedBps: number;
 }
 
 export interface StartDownloadRequest {
