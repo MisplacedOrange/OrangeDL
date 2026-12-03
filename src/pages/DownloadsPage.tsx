@@ -324,6 +324,13 @@ export function DownloadsPage({
   const [draftUrl, setDraftUrl] = useState("");
   const [videoModalOpen, setVideoModalOpen] = useState(false);
   const [videoModalUrl, setVideoModalUrl] = useState("");
+
+  const closeAddModal = useCallback(() => setModalOpen(false), []);
+  const openVideoModal = useCallback((url: string) => {
+    setVideoModalUrl(url);
+    setVideoModalOpen(true);
+  }, []);
+  const closeVideoModal = useCallback(() => setVideoModalOpen(false), []);
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
   const [filter, setFilter] = useState<FilterId>(storedFilter);
@@ -1170,10 +1177,7 @@ export function DownloadsPage({
         existingUrls={existingDownloadUrls}
         onClose={() => setModalOpen(false)}
         onSubmit={onStartDownloads}
-        onVideoUrl={(url) => {
-          setVideoModalUrl(url);
-          setVideoModalOpen(true);
-        }}
+        onVideoUrl={openVideoModal}
       />
       <VideoDownloadModal
         open={videoModalOpen}
