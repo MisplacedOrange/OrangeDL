@@ -24,7 +24,7 @@ function formatDuration(secs: number): string {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
-export function VideoDownloadModal({
+export const VideoDownloadModal = memo(function VideoDownloadModal({
   open,
   url,
   defaultDirectory = "",
@@ -296,4 +296,4 @@ export function VideoDownloadModal({
       </form>
     </div>
   );
-}
+});
