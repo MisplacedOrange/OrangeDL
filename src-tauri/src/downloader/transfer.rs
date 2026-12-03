@@ -18,7 +18,6 @@ use url::Url;
 pub(super) const SEGMENTED_MIN_SIZE: u64 = 1024 * 1024;
 pub(super) const WRITE_BUFFER_SIZE: usize = 32 * 1024;
 
-const SEGMENT_CONNECTIONS: usize = 32;
 const MIN_CHUNK_SIZE: u64 = 256 * 1024;
 const MAX_CHUNK_SIZE: u64 = 8 * 1024 * 1024;
 const TARGET_CHUNK_COUNT: u64 = 32;
@@ -252,6 +251,7 @@ pub(super) async fn download_segmented(
     control: &DownloadControl,
     progress: Arc<AtomicU64>,
     limit_bps: Arc<AtomicU64>,
+    connection_count: usize,
 ) -> Result<SegmentedExit> {
     let layout = SegmentLayout::new(total_bytes);
     let state_path = state_path_for(temp_path);
@@ -298,7 +298,7 @@ pub(super) async fn download_segmented(
         if_range,
     });
 
-    let worker_count = SEGMENT_CONNECTIONS.min(layout.chunk_count);
+    let worker_count = connection_count.clamp(1, 64).min(layout.chunk_count);
     let mut handles = Vec::with_capacity(worker_count);
     for _ in 0..worker_count {
         let shared = Arc::clone(&shared);
@@ -580,7 +580,7 @@ pub(super) mod tests {
         let layout = SegmentLayout::new(64 * 1024 * 1024);
         assert!(layout.chunk_size >= MIN_CHUNK_SIZE);
         assert!(layout.chunk_size <= MAX_CHUNK_SIZE);
-        assert!(layout.chunk_count >= SEGMENT_CONNECTIONS);
+        assert!(layout.chunk_count >= 32);
     }
 
     #[test]
@@ -795,6 +795,7 @@ pub(super) mod tests {
             &control,
             Arc::clone(&progress),
             limit,
+            32,
         )
         .await
         .unwrap();
@@ -897,6 +898,7 @@ pub(super) mod tests {
             &control,
             first_progress,
             Arc::new(AtomicU64::new(0)),
+            32,
         )
         .await
         .unwrap();
@@ -917,6 +919,7 @@ pub(super) mod tests {
             &resumed_control,
             Arc::clone(&resumed_progress),
             Arc::new(AtomicU64::new(0)),
+            32,
         )
         .await
         .unwrap();
