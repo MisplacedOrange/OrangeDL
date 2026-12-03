@@ -345,6 +345,10 @@ impl DownloadManager {
         }
     }
 
+    pub fn close_to_tray_enabled(&self) -> bool {
+        self.close_to_tray.load(Ordering::Relaxed)
+    }
+
     pub fn notify(&self) -> Arc<Notify> {
         Arc::clone(&self.notify)
     }
