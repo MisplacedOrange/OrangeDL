@@ -1554,7 +1554,9 @@ impl DownloadManager {
                         if should_emit {
                             let instantaneous_speed_bps =
                                 bytes_delta as f64 / elapsed.as_secs_f64().max(0.001);
-                            smoothed_speed_bps = if smoothed_speed_bps == 0.0 {
+                            smoothed_speed_bps = if bytes_delta == 0 {
+                                0.0
+                            } else if smoothed_speed_bps == 0.0 {
                                 instantaneous_speed_bps
                             } else {
                                 (smoothed_speed_bps * 0.65) + (instantaneous_speed_bps * 0.35)
@@ -1689,7 +1691,9 @@ impl DownloadManager {
                 if should_emit {
                     let instantaneous_speed_bps =
                         bytes_delta as f64 / elapsed.as_secs_f64().max(0.001);
-                    smoothed_speed_bps = if smoothed_speed_bps == 0.0 {
+                    smoothed_speed_bps = if bytes_delta == 0 {
+                        0.0
+                    } else if smoothed_speed_bps == 0.0 {
                         instantaneous_speed_bps
                     } else {
                         (smoothed_speed_bps * 0.65) + (instantaneous_speed_bps * 0.35)
