@@ -441,9 +441,16 @@ export function useDownloads(pushToast: PushToast) {
       pushToast({ title: "No failed downloads to retry", kind: "info" });
       return;
     }
-    await refresh();
+    const idSet = new Set(ids);
+    setDownloads((current) =>
+      current.map((download) =>
+        idSet.has(download.id)
+          ? { ...download, status: "queued", error: null, retryCount: 0 }
+          : download,
+      ),
+    );
     pushToast({ title: `Retrying ${ids.length} download${ids.length === 1 ? "" : "s"}`, kind: "info" });
-  }, [pushToast, refresh]);
+  }, [pushToast]);
 
   const clearCompleted = useCallback(async () => {
     const ids = await orangeApi.clearCompletedDownloads();
