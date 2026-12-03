@@ -19,6 +19,7 @@ import type {
 import { formatBytes, formatSpeed } from "../lib/format";
 
 const filenameCollator = new Intl.Collator(undefined, { sensitivity: "base" });
+const ACTIVE_STATUSES: ReadonlySet<Download["status"]> = new Set(["queued", "downloading", "paused"]);
 const createdAtMillisCache = new Map<string, number>();
 const sourceNameCache = new WeakMap<Download, string>();
 const searchTextCache = new WeakMap<Download, string>();
