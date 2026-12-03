@@ -375,7 +375,7 @@ fn verify_sha256(path: &Path, expected_hex: &str) -> Result<()> {
     })?;
 
     let mut hasher = Sha256::new();
-    let mut buffer = [0_u8; 32 * 1024];
+    let mut buffer = [0_u8; 1024 * 1024];
 
     loop {
         let bytes_read = file
