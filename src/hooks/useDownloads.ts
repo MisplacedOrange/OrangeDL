@@ -522,6 +522,8 @@ export function useDownloads(pushToast: PushToast) {
     pushToast({ title: `History cleanup removed ${ids.length}`, kind: "success" });
   }, [pushToast, removeDownloads]);
 
+  const clearOpenAddModal = useCallback(() => setOpenAddModal(false), []);
+
   const openFile = useCallback(
     async (id: string) => {
       try {
@@ -611,6 +613,6 @@ export function useDownloads(pushToast: PushToast) {
     startVideoDownload,
     openAddModal,
     addModalInitialUrl,
-    clearOpenAddModal: () => setOpenAddModal(false),
+    clearOpenAddModal,
   };
 }
