@@ -332,7 +332,9 @@ export function DownloadsPage({
       const matchesSearch =
         !needle ||
         download.fileName.toLowerCase().includes(needle) ||
-        download.url.toLowerCase().includes(needle);
+        download.url.toLowerCase().includes(needle) ||
+        download.destination.toLowerCase().includes(needle) ||
+        (download.error ?? "").toLowerCase().includes(needle);
       const matchesFilter =
         filter === "all" ||
         (filter === "active" && ["queued", "downloading", "paused"].includes(download.status)) ||
@@ -595,7 +597,7 @@ export function DownloadsPage({
             ref={searchRef}
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Name or URL"
+            placeholder="Name, URL, path, or error"
             aria-label="Search downloads"
             aria-keyshortcuts="Control+f"
           />
