@@ -55,6 +55,28 @@ function sortDownloads(downloads: Download[]) {
   });
 }
 
+
+function sameDownload(left: Download, right: Download): boolean {
+  return left.id === right.id &&
+    left.url === right.url &&
+    left.fileName === right.fileName &&
+    left.destination === right.destination &&
+    left.tempPath === right.tempPath &&
+    left.totalBytes === right.totalBytes &&
+    left.downloadedBytes === right.downloadedBytes &&
+    left.progress === right.progress &&
+    left.speedBps === right.speedBps &&
+    left.etaSeconds === right.etaSeconds &&
+    left.status === right.status &&
+    left.error === right.error &&
+    left.createdAt === right.createdAt &&
+    left.updatedAt === right.updatedAt &&
+    left.speedLimitBps === right.speedLimitBps &&
+    left.retryCount === right.retryCount &&
+    left.maxRetries === right.maxRetries &&
+    left.checksumSha256 === right.checksumSha256;
+}
+
 const DEFAULT_SETTINGS: AppSettings = {
   defaultDownloadDirectory: "",
   defaultSpeedLimitBps: null,
