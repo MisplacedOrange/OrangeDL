@@ -425,10 +425,15 @@ export function useDownloads(pushToast: PushToast) {
   }, [pushToast]);
 
   const resumeAll = useCallback(async () => {
-    await orangeApi.resumeAllDownloads();
-    await refresh();
+    const ids = await orangeApi.resumeAllDownloads();
+    const idSet = new Set(ids);
+    setDownloads((current) =>
+      current.map((download) =>
+        idSet.has(download.id) ? { ...download, status: "queued" } : download,
+      ),
+    );
     pushToast({ title: "Resuming all downloads", kind: "info" });
-  }, [pushToast, refresh]);
+  }, [pushToast]);
 
   const retryFailed = useCallback(async () => {
     const ids = await orangeApi.retryFailedDownloads();
