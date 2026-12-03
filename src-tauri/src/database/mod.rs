@@ -1381,6 +1381,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn executor_summary_counts_statuses_and_speed() {
+        let pool = in_memory_pool().await;
+
+        for (id, status) in [
+            ("active", crate::models::DownloadStatus::Downloading),
+            ("queued", crate::models::DownloadStatus::Queued),
+            ("paused", crate::models::DownloadStatus::Paused),
+            ("completed", crate::models::DownloadStatus::Completed),
+            ("failed", crate::models::DownloadStatus::Failed),
+            ("cancelled", crate::models::DownloadStatus::Cancelled),
+        ] {
+            let dl = crate::models::Download::new(
+                id.to_string(),
+                format!("https://example.com/{id}.zip"),
+                format!("{id}.zip"),
+                format!("/tmp/{id}.zip"),
+                format!("/tmp/{id}.zip.part"),
+                None,
+            );
+            insert_download(&pool, &dl).await.expect("insert");
+            set_status(&pool, id, status, None)
+                .await
+                .expect("set status");
+        }
+        sqlx::query("UPDATE downloads SET speed_bps = 1024.0 WHERE id = 'active'")
+            .execute(&pool)
+            .await
+            .expect("set speed");
+
+        let summary = get_executor_summary(&pool).await.expect("summary");
+        assert_eq!(summary.active, 1);
+        assert_eq!(summary.queued, 1);
+        assert_eq!(summary.paused, 1);
+        assert_eq!(summary.completed, 1);
+        assert_eq!(summary.failed, 1);
+        assert_eq!(summary.cancelled, 1);
+        assert_eq!(summary.total_speed_bps, 1024.0);
+    }
+
+    #[tokio::test]
     async fn extended_settings_parse_round_trip() {
         let pool = in_memory_pool().await;
 
