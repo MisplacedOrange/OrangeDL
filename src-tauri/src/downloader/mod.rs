@@ -28,7 +28,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
 use tokio::fs::OpenOptions;
 use tokio::io::{AsyncWriteExt, BufWriter};
-use tokio::sync::{mpsc, Mutex, Notify};
+use tokio::sync::{mpsc, Notify, Semaphore};
 use tokio_util::sync::CancellationToken;
 use url::{Host, Url};
 use uuid::Uuid;
@@ -36,6 +36,7 @@ use uuid::Uuid;
 pub type Result<T> = std::result::Result<T, DownloadError>;
 
 const PROGRESS_EVENT_CAPACITY: usize = 256;
+const MAX_HOST_SEGMENT_CONNECTIONS: usize = 16;
 
 enum DownloadEvent {
     Full(Box<Download>),
@@ -204,7 +205,7 @@ pub struct DownloadManager {
     tasks: Arc<RwLock<HashMap<String, RunningDownload>>>,
     progress_tx: ProgressSender,
     notify: Arc<Notify>,
-    start_insert_lock: Mutex<()>,
+    host_limiters: Arc<RwLock<HashMap<String, Arc<Semaphore>>>>,
 }
 
 impl DownloadManager {
@@ -314,7 +315,7 @@ impl DownloadManager {
             tasks: Arc::new(RwLock::new(HashMap::new())),
             progress_tx,
             notify: Arc::new(Notify::new()),
-            start_insert_lock: Mutex::new(()),
+            host_limiters: Arc::new(RwLock::new(HashMap::new())),
         }
     }
 
@@ -324,6 +325,28 @@ impl DownloadManager {
 
     pub fn client(&self) -> Client {
         self.client.clone()
+    }
+
+    fn host_connection_limiter(
+        host_limiters: &Arc<RwLock<HashMap<String, Arc<Semaphore>>>>,
+        url: &Url,
+    ) -> Arc<Semaphore> {
+        let key = format!(
+            "{}://{}:{}",
+            url.scheme(),
+            url.host_str().unwrap_or_default(),
+            url.port_or_known_default().unwrap_or_default()
+        );
+        if let Some(existing) = host_limiters.read().unwrap().get(&key) {
+            return Arc::clone(existing);
+        }
+        Arc::clone(
+            host_limiters
+                .write()
+                .unwrap()
+                .entry(key)
+                .or_insert_with(|| Arc::new(Semaphore::new(MAX_HOST_SEGMENT_CONNECTIONS))),
+        )
     }
 
     pub fn active_count(&self) -> usize {
@@ -885,6 +908,7 @@ impl DownloadManager {
         let pool = self.pool.clone();
         let client = self.client.clone();
         let progress_tx = self.progress_tx.clone();
+        let host_limiters = Arc::clone(&self.host_limiters);
         let tasks = Arc::clone(&self.tasks);
         let notify = Arc::clone(&self.notify);
         let app = self.app.clone();
@@ -936,7 +960,15 @@ impl DownloadManager {
                     }
                 }
             } else {
-                Self::run_download(id.clone(), client, pool, control, progress_tx).await;
+                Self::run_download(
+                    id.clone(),
+                    client,
+                    pool,
+                    control,
+                    progress_tx,
+                    host_limiters,
+                )
+                .await;
             }
         });
     }
@@ -1133,6 +1165,7 @@ impl DownloadManager {
         pool: SqlitePool,
         control: DownloadControl,
         progress_tx: ProgressSender,
+        host_limiters: Arc<RwLock<HashMap<String, Arc<Semaphore>>>>,
     ) {
         if let Ok(Some(download)) =
             database::set_status(&pool, &id, DownloadStatus::Downloading, None).await
@@ -1154,7 +1187,9 @@ impl DownloadManager {
                 break;
             }
 
-            match Self::download_once(&id, &client, &pool, &control, &progress_tx).await {
+            match Self::download_once(&id, &client, &pool, &control, &progress_tx, &host_limiters)
+                .await
+            {
                 Ok(DownloadExit::Completed) => break,
                 Ok(DownloadExit::Interrupted) => {
                     Self::finalize_interruption(&pool, &progress_tx, &id, &control).await;
@@ -1223,8 +1258,9 @@ impl DownloadManager {
         pool: &SqlitePool,
         control: &DownloadControl,
         progress_tx: &ProgressSender,
+        host_limiters: &Arc<RwLock<HashMap<String, Arc<Semaphore>>>>,
     ) -> Result<DownloadExit> {
-        Self::download_once_inner(id, client, pool, control, progress_tx, true).await
+        Self::download_once_inner(id, client, pool, control, progress_tx, true, host_limiters).await
     }
 
     async fn download_once_inner(
@@ -1234,6 +1270,7 @@ impl DownloadManager {
         control: &DownloadControl,
         progress_tx: &ProgressSender,
         validate_url: bool,
+        host_limiters: &Arc<RwLock<HashMap<String, Arc<Semaphore>>>>,
     ) -> Result<DownloadExit> {
         let download = database::get_download(pool, id)
             .await?
@@ -1466,7 +1503,7 @@ impl DownloadManager {
                 control,
                 Arc::clone(&transfer_progress),
                 Arc::clone(&shared_limit_bps),
-                database::get_segment_connections(pool).await.unwrap_or(32) as usize,
+                Self::host_connection_limiter(host_limiters, &final_url),
             );
             tokio::pin!(transfer);
 
@@ -2641,6 +2678,7 @@ mod tests {
             &control,
             &progress_tx,
             false,
+            &Arc::new(RwLock::new(HashMap::new())),
         )
         .await
         .unwrap();
@@ -2744,6 +2782,7 @@ mod tests {
                 &control,
                 &progress_tx,
                 false,
+                &Arc::new(RwLock::new(HashMap::new())),
             )
             .await
             .unwrap();
