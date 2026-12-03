@@ -6,8 +6,9 @@ mod transfer;
 use crate::database;
 use crate::media_extractor;
 use crate::models::{
-    AppSettings, ChecksumResult, Download, DownloadStatus, PreflightResult, StartDownloadRequest,
-    StartVideoDownloadRequest, UpdateCheckResult, UpdateDownloadOptionsRequest,
+    AppSettings, ChecksumResult, Download, DownloadProgress, DownloadStatus, PreflightResult,
+    StartDownloadRequest, StartVideoDownloadRequest, UpdateCheckResult,
+    UpdateDownloadOptionsRequest,
 };
 use futures_util::StreamExt;
 use reqwest::header::HeaderMap;
@@ -46,6 +47,7 @@ type ProgressSender = mpsc::Sender<DownloadEvent>;
 const MAX_REDIRECTS: usize = 10;
 const MAX_IDLE_CONNECTIONS_PER_HOST: usize = 8;
 const PROGRESS_INTERVAL_MS: u64 = 750;
+const PROGRESS_PERSIST_INTERVAL: Duration = Duration::from_millis(3000);
 const STALL_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_FILE_NAME_CHARS: usize = 180;
 const INTENT_NONE: u8 = 0;
@@ -1421,6 +1423,7 @@ impl DownloadManager {
             let mut last_emit = Instant::now();
             let mut last_emit_bytes = transfer_progress.load(Ordering::Relaxed);
             let mut last_limit_refresh = Instant::now();
+            let mut last_progress_persist = Instant::now();
             let mut progress_error = None;
             let mut suppress_zero_progress = false;
 
@@ -1448,19 +1451,28 @@ impl DownloadManager {
                         let should_emit = bytes_delta > 0 || !suppress_zero_progress;
                         if should_emit {
                             let speed_bps = bytes_delta as f64 / elapsed.as_secs_f64().max(0.001);
-                            if let Err(error) = publish_progress(
-                                pool,
+                            publish_ephemeral_progress(
                                 id,
                                 current_bytes,
                                 total_bytes,
                                 speed_bps,
                                 progress_tx,
-                            )
-                            .await
-                            {
-                                if progress_error.is_none() {
-                                    progress_error = Some(error);
+                            );
+                            if last_progress_persist.elapsed() >= PROGRESS_PERSIST_INTERVAL {
+                                if let Err(error) = persist_progress(
+                                    pool,
+                                    id,
+                                    current_bytes,
+                                    total_bytes,
+                                    speed_bps,
+                                )
+                                .await
+                                {
+                                    if progress_error.is_none() {
+                                        progress_error = Some(error);
+                                    }
                                 }
+                                last_progress_persist = Instant::now();
                             }
                         }
                         suppress_zero_progress = bytes_delta == 0;
@@ -1509,6 +1521,7 @@ impl DownloadManager {
         let mut stream = response.bytes_stream();
         let mut last_emit = Instant::now();
         let mut last_emit_bytes = downloaded_bytes;
+        let mut last_progress_persist = Instant::now();
         let session_started = Instant::now();
         let session_start_bytes = downloaded_bytes;
         let mut effective_limit_bps = effective_speed_limit(pool, download.speed_limit_bps).await?;
@@ -1571,15 +1584,18 @@ impl DownloadManager {
                 let should_emit = bytes_delta > 0 || !suppress_zero_progress;
                 if should_emit {
                     let speed_bps = bytes_delta as f64 / elapsed.as_secs_f64().max(0.001);
-                    publish_progress(
-                        pool,
+                    publish_ephemeral_progress(
                         id,
                         downloaded_bytes,
                         total_bytes,
                         speed_bps,
                         progress_tx,
-                    )
-                    .await?;
+                    );
+                    if last_progress_persist.elapsed() >= PROGRESS_PERSIST_INTERVAL {
+                        persist_progress(pool, id, downloaded_bytes, total_bytes, speed_bps)
+                            .await?;
+                        last_progress_persist = Instant::now();
+                    }
                 }
                 suppress_zero_progress = bytes_delta == 0;
                 last_emit = Instant::now();
@@ -1708,6 +1724,39 @@ impl DownloadManager {
 
         Ok(download)
     }
+}
+
+async fn persist_progress(
+    pool: &SqlitePool,
+    id: &str,
+    downloaded_bytes: u64,
+    total_bytes: Option<u64>,
+    speed_bps: f64,
+) -> Result<()> {
+    database::update_progress(pool, id, downloaded_bytes, total_bytes, speed_bps).await?;
+    Ok(())
+}
+
+fn publish_ephemeral_progress(
+    id: &str,
+    downloaded_bytes: u64,
+    total_bytes: Option<u64>,
+    speed_bps: f64,
+    progress_tx: &ProgressSender,
+) {
+    let eta_seconds = estimate_eta(total_bytes, downloaded_bytes, speed_bps);
+    publish_progress_sample(
+        progress_tx,
+        DownloadProgress::new(
+            id.to_owned(),
+            total_bytes,
+            downloaded_bytes,
+            speed_bps,
+            eta_seconds,
+            DownloadStatus::Downloading,
+            chrono::Utc::now().to_rfc3339(),
+        ),
+    );
 }
 
 async fn publish_progress(
@@ -1913,7 +1962,6 @@ fn exponential_backoff_delay(attempt: usize) -> Duration {
     Duration::from_secs(base.saturating_add(jitter).min(120))
 }
 
-#[cfg(test)]
 fn estimate_eta(total_bytes: Option<u64>, downloaded_bytes: u64, speed_bps: f64) -> Option<u64> {
     let total = total_bytes?;
     if speed_bps <= 1.0 || downloaded_bytes >= total {
