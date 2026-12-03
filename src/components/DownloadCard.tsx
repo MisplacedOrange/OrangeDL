@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2025 MisplacedOrange
 // SPDX-License-Identifier: GPL-3.0-only
 
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { clsx } from "clsx";
 import type { ChecksumResult, Download, UpdateDownloadOptionsRequest } from "../lib/types";
 import { formatBytes, formatEta, formatSpeed, progressValue, statusLabel } from "../lib/format";
@@ -57,6 +57,13 @@ export const DownloadCard = memo(function DownloadCard({
   const [showRename, setShowRename] = useState(false);
   const [renameDraft, setRenameDraft] = useState(download.fileName);
   const [renaming, setRenaming] = useState(false);
+  const copyTimeoutRef = useRef<number | null>(null);
+  const copyErrorTimeoutRef = useRef<number | null>(null);
+
+  useEffect(() => () => {
+    if (copyTimeoutRef.current !== null) window.clearTimeout(copyTimeoutRef.current);
+    if (copyErrorTimeoutRef.current !== null) window.clearTimeout(copyErrorTimeoutRef.current);
+  }, []);
 
   const progress = progressValue(download);
   const canPause = download.status === "downloading" || download.status === "queued";
@@ -75,7 +82,8 @@ export const DownloadCard = memo(function DownloadCard({
   function copyUrl() {
     void navigator.clipboard.writeText(download.url).then(() => {
       setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
+      if (copyTimeoutRef.current !== null) window.clearTimeout(copyTimeoutRef.current);
+      copyTimeoutRef.current = window.setTimeout(() => setCopied(false), 1500);
     });
   }
 
@@ -83,7 +91,8 @@ export const DownloadCard = memo(function DownloadCard({
     if (!download.error) return;
     void navigator.clipboard.writeText(download.error).then(() => {
       setCopiedError(true);
-      setTimeout(() => setCopiedError(false), 1500);
+      if (copyErrorTimeoutRef.current !== null) window.clearTimeout(copyErrorTimeoutRef.current);
+      copyErrorTimeoutRef.current = window.setTimeout(() => setCopiedError(false), 1500);
     });
   }
 
