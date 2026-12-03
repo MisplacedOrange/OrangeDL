@@ -246,14 +246,10 @@ pub async fn get_download(pool: &SqlitePool, id: &str) -> Result<Option<Download
     Ok(row)
 }
 
-pub async fn get_next_queued(pool: &SqlitePool, limit: u32) -> Result<Vec<Download>> {
-    let rows = sqlx::query(
+pub async fn get_next_queued_ids(pool: &SqlitePool, limit: u32) -> Result<Vec<String>> {
+    sqlx::query_scalar(
         r#"
-        SELECT id, url, file_name, destination, temp_path, total_bytes, downloaded_bytes,
-               status, speed_bps, error, created_at, updated_at, speed_limit_bps,
-               COALESCE(retry_count, 0) as retry_count,
-               COALESCE(max_retries, 3) as max_retries,
-               checksum_sha256
+        SELECT id
         FROM downloads
         WHERE status = 'queued'
         ORDER BY created_at ASC
@@ -261,11 +257,9 @@ pub async fn get_next_queued(pool: &SqlitePool, limit: u32) -> Result<Vec<Downlo
         "#,
     )
     .bind(limit)
-    .try_map(download_from_row)
     .fetch_all(pool)
-    .await?;
-
-    Ok(rows)
+    .await
+    .map_err(Into::into)
 }
 
 pub async fn get_executor_summary(pool: &SqlitePool) -> Result<ExecutorSummary> {
@@ -1077,10 +1071,10 @@ mod tests {
             insert_download(&pool, &dl).await.expect("insert");
         }
 
-        let queued = get_next_queued(&pool, 10).await.expect("get_next_queued");
-        assert_eq!(queued.len(), 3);
-        assert_eq!(queued[0].id, "first");
-        assert_eq!(queued[2].id, "third");
+        let queued = get_next_queued_ids(&pool, 10)
+            .await
+            .expect("get_next_queued_ids");
+        assert_eq!(queued, ["first", "second", "third"]);
     }
 
     #[tokio::test]

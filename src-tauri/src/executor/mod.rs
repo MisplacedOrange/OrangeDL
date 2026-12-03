@@ -62,10 +62,10 @@ impl DownloadExecutor {
 
         if active_count < max_concurrent {
             let slots = (max_concurrent - active_count) as u32;
-            match database::get_next_queued(&self.pool, slots).await {
+            match database::get_next_queued_ids(&self.pool, slots).await {
                 Ok(queued) => {
-                    for download in queued {
-                        self.manager.spawn_queued_download(download.id);
+                    for id in queued {
+                        self.manager.spawn_queued_download(id);
                     }
                 }
                 Err(e) => eprintln!("OrangeDL executor queue error: {e}"),
