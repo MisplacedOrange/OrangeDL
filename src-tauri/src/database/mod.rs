@@ -1128,6 +1128,7 @@ async fn get_u32_setting(pool: &SqlitePool, key: &str) -> Result<Option<u32>> {
         .filter(|value| *value > 0))
 }
 
+#[cfg(test)]
 async fn set_setting(pool: &SqlitePool, key: &str, value: &str) -> Result<()> {
     sqlx::query(
         r#"
