@@ -87,6 +87,7 @@ export function AddDownloadModal({
   const [preflight, setPreflight] = useState<PreflightResult | null>(null);
   const [preflighting, setPreflighting] = useState(false);
   const preflightTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const urls = useMemo(() => extractUrls(urlText), [urlText]);
   const existingUrlSet = useMemo(
@@ -160,6 +161,21 @@ export function AddDownloadModal({
       return "";
     }
   }, [singleUrl]);
+
+  const handleImportFile = useCallback(async (file: File | undefined) => {
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      setError("URL list files must be 5 MiB or smaller.");
+      return;
+    }
+    try {
+      const text = await file.text();
+      setUrlText((current) => [current.trim(), text.trim()].filter(Boolean).join("\n"));
+      setError("");
+    } catch {
+      setError("Could not read the selected URL list.");
+    }
+  }, []);
 
   const handlePickDirectory = useCallback(async () => {
     try {
@@ -287,11 +303,26 @@ export function AddDownloadModal({
           </button>
         </label>
 
-        {urls.some((url) => url.toLowerCase().startsWith("http://")) && (
-          <div className="modal-warning mt-2" role="note">
-            Plain HTTP URLs are not encrypted or integrity-protected.
-          </div>
-        )}
+        <div className="mt-2 flex items-center gap-2">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".txt,text/plain"
+            className="hidden"
+            onChange={(event) => {
+              void handleImportFile(event.target.files?.[0]);
+              event.target.value = "";
+            }}
+          />
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="button-ghost h-8 px-3 text-xs"
+          >
+            Import URL list
+          </button>
+          <span className="text-xs text-text-muted">Plain-text files, one link per line</span>
+        </div>
 
         {/* Video URL banner */}
         {singleUrl && isVideoUrl(singleUrl) && onVideoUrl && (
