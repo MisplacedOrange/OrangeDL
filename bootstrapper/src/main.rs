@@ -996,11 +996,14 @@ fn print_progress(downloaded: u64, expected_len: Option<u64>) {
     match expected_len {
         Some(total) if total > 0 => {
             let percent = (downloaded as f64 / total as f64) * 100.0;
-            let bar_width = 30_usize;
-            let filled = ((percent / 100.0) * bar_width as f64).round() as usize;
-            let bar = format!("[{}{}]", "#".repeat(filled), "-".repeat(bar_width - filled));
+            const BAR_WIDTH: usize = 30;
+            const FILLED_BAR: &str = "##############################";
+            const EMPTY_BAR: &str = "------------------------------";
+            let filled = ((percent / 100.0) * BAR_WIDTH as f64).round() as usize;
             print!(
-                "\r{bar} {} / {} ({percent:.1}%)",
+                "\r[{}{}] {} / {} ({percent:.1}%)",
+                &FILLED_BAR[..filled],
+                &EMPTY_BAR[..BAR_WIDTH - filled],
                 format_bytes(downloaded),
                 format_bytes(total)
             );
