@@ -26,6 +26,19 @@ type PushToast = (toast: { title: string; message?: string; kind: ToastKind }) =
 
 // --- Helpers -----------------------------------------------------------------
 
+const createdAtSortCache = new Map<string, number>();
+
+function createdAtSortMillis(download: Download): number {
+  const cached = createdAtSortCache.get(download.id);
+  if (cached !== undefined) return cached;
+
+  const parsed = Date.parse(download.createdAt);
+  const value = Number.isNaN(parsed) ? 0 : parsed;
+  if (createdAtSortCache.size >= 4096) createdAtSortCache.clear();
+  createdAtSortCache.set(download.id, value);
+  return value;
+}
+
 function sortDownloads(downloads: Download[]) {
   return [...downloads].sort((a, b) => {
     const activeA = a.status === "downloading" || a.status === "queued";
@@ -35,7 +48,7 @@ function sortDownloads(downloads: Download[]) {
       return activeA ? -1 : 1;
     }
 
-    return Date.parse(b.createdAt) - Date.parse(a.createdAt);
+    return createdAtSortMillis(b) - createdAtSortMillis(a);
   });
 }
 
