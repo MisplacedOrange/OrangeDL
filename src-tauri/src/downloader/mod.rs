@@ -540,29 +540,28 @@ impl DownloadManager {
     }
 
     pub async fn pause_all_downloads(&self) -> Result<Vec<String>> {
-        for running in self.tasks.read().unwrap().values() {
-            running.intent.store(INTENT_PAUSE, Ordering::SeqCst);
-            running.token.cancel();
-        }
+        let downloads = database::set_all_downloading_and_queued_to_paused(&self.pool).await?;
+        let ids = downloads
+            .iter()
+            .map(|download| download.id.clone())
+            .collect();
 
-        let ids = database::set_all_downloading_and_queued_to_paused(&self.pool).await?;
-
-        for id in &ids {
-            if let Ok(Some(download)) = database::get_download(&self.pool, id).await {
-                publish_full(&self.progress_tx, download).await;
-            }
+        for download in downloads {
+            publish_full(&self.progress_tx, download).await;
         }
 
         Ok(ids)
     }
 
     pub async fn resume_all_downloads(&self) -> Result<Vec<String>> {
-        let ids = database::set_all_paused_to_queued(&self.pool).await?;
+        let downloads = database::set_all_paused_to_queued(&self.pool).await?;
+        let ids = downloads
+            .iter()
+            .map(|download| download.id.clone())
+            .collect();
 
-        for id in &ids {
-            if let Ok(Some(download)) = database::get_download(&self.pool, id).await {
-                publish_full(&self.progress_tx, download).await;
-            }
+        for download in downloads {
+            publish_full(&self.progress_tx, download).await;
         }
 
         self.notify.notify_one();
@@ -570,12 +569,14 @@ impl DownloadManager {
     }
 
     pub async fn retry_failed_downloads(&self) -> Result<Vec<String>> {
-        let ids = database::set_all_failed_to_queued(&self.pool).await?;
+        let downloads = database::set_all_failed_to_queued(&self.pool).await?;
+        let ids = downloads
+            .iter()
+            .map(|download| download.id.clone())
+            .collect();
 
-        for id in &ids {
-            if let Ok(Some(download)) = database::get_download(&self.pool, id).await {
-                publish_full(&self.progress_tx, download).await;
-            }
+        for download in downloads {
+            publish_full(&self.progress_tx, download).await;
         }
 
         self.notify.notify_one();
