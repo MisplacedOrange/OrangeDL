@@ -358,7 +358,7 @@ export function DownloadsPage({
     getScrollElement: () => tableRef.current,
     estimateSize: () => (compact ? 48 : 70),
     getItemKey: (index) => visibleDownloads[index]?.id ?? index,
-    overscan: 8,
+    overscan: 4,
     scrollMargin: 31,
   });
 
