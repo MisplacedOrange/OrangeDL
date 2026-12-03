@@ -632,6 +632,20 @@ export function DownloadsPage({
           </label>
         ) : null}
 
+        {(search || filter !== "all" || activeSource !== "all") && (
+          <button
+            type="button"
+            className="toolbar-btn"
+            onClick={() => {
+              setSearch("");
+              setFilter("all");
+              setSource("all");
+            }}
+          >
+            Reset filters
+          </button>
+        )}
+
         <div className="toolbar-cluster">
           {hasActive && (
             <button type="button" onClick={onPauseAll} className="toolbar-btn">
