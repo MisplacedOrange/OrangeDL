@@ -1828,11 +1828,7 @@ async fn compute_sha256(path: &Path) -> Result<String> {
 
 fn normalize_sha256(value: &str) -> Result<String> {
     let normalized = value.trim().to_ascii_lowercase();
-    if normalized.len() != 64
-        || !normalized
-            .chars()
-            .all(|character| character.is_ascii_hexdigit())
-    {
+    if normalized.len() != 64 || !normalized.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err(DownloadError::Config(
             "expected SHA256 must be 64 hexadecimal characters".to_owned(),
         ));
