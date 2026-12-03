@@ -623,6 +623,9 @@ impl DownloadManager {
         )
         .await
         .map_err(|_| DownloadError::Config("preflight timed out".into()))??;
+        if response.url() != &url {
+            validate_download_url_nonblocking(response.url()).await?;
+        }
 
         let headers = response.headers();
 
@@ -1259,6 +1262,9 @@ impl DownloadManager {
         if !status.is_success() {
             return Err(DownloadError::HttpStatus(status.as_u16()));
         }
+        if response.url() != &download_url {
+            validate_download_url_nonblocking(response.url()).await?;
+        }
 
         let mut response_etag = header_string(response.headers(), ETAG);
         let mut response_last_modified = header_string(response.headers(), LAST_MODIFIED);
@@ -1309,6 +1315,9 @@ impl DownloadManager {
                 status = response.status();
                 if !status.is_success() {
                     return Err(DownloadError::HttpStatus(status.as_u16()));
+                }
+                if response.url() != &download_url {
+                    validate_download_url_nonblocking(response.url()).await?;
                 }
                 response_etag = header_string(response.headers(), ETAG);
                 response_last_modified = header_string(response.headers(), LAST_MODIFIED);
