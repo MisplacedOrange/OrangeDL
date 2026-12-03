@@ -390,6 +390,11 @@ pub async fn set_status(
             completed_at = COALESCE(?, completed_at),
             updated_at = ?
         WHERE id = ?
+        RETURNING id, url, file_name, destination, temp_path, total_bytes, downloaded_bytes,
+                  status, speed_bps, error, created_at, updated_at, speed_limit_bps,
+                  COALESCE(retry_count, 0) as retry_count,
+                  COALESCE(max_retries, 3) as max_retries,
+                  checksum_sha256
         "#,
     )
     .bind(status.as_str())
@@ -398,10 +403,10 @@ pub async fn set_status(
     .bind(completed_at)
     .bind(now())
     .bind(id)
-    .execute(pool)
-    .await?;
-
-    get_download(pool, id).await
+    .try_map(download_from_row)
+    .fetch_optional(pool)
+    .await
+    .map_err(Into::into)
 }
 
 pub async fn set_total_bytes(pool: &SqlitePool, id: &str, total_bytes: Option<u64>) -> Result<()> {
