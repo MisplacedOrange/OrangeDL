@@ -434,7 +434,8 @@ export function DownloadsPage({
   // Keyboard shortcuts
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
-      const tag = (event.target as HTMLElement).tagName;
+      const target = event.target;
+      const tag = target instanceof HTMLElement ? target.tagName : "";
       const isInput = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
 
       if (event.ctrlKey || event.metaKey) {
