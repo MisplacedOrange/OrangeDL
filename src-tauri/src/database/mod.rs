@@ -222,7 +222,7 @@ pub async fn list_downloads(pool: &SqlitePool) -> Result<Vec<Download>> {
                status, speed_bps, error, created_at, updated_at, queued_at, speed_limit_bps,
                COALESCE(retry_count, 0) as retry_count,
                COALESCE(max_retries, 3) as max_retries,
-               checksum_sha256
+               checksum_sha256, completed_at
         FROM downloads
         ORDER BY created_at DESC
         "#,
@@ -241,7 +241,7 @@ pub async fn find_active_download_by_url(pool: &SqlitePool, url: &str) -> Result
                status, speed_bps, error, created_at, updated_at, speed_limit_bps,
                COALESCE(retry_count, 0) as retry_count,
                COALESCE(max_retries, 3) as max_retries,
-               checksum_sha256
+               checksum_sha256, completed_at
         FROM downloads
         WHERE url = ? AND status IN ('queued', 'downloading', 'paused')
         ORDER BY created_at DESC
@@ -291,7 +291,7 @@ pub async fn get_next_queued(pool: &SqlitePool, limit: u32) -> Result<Vec<Downlo
                status, speed_bps, error, created_at, updated_at, queued_at, speed_limit_bps,
                COALESCE(retry_count, 0) as retry_count,
                COALESCE(max_retries, 3) as max_retries,
-               checksum_sha256
+               checksum_sha256, completed_at
         FROM downloads
         WHERE status = 'queued'
           AND (next_retry_at IS NULL OR next_retry_at <= ?)
@@ -1137,6 +1137,7 @@ fn download_from_row(row: SqliteRow) -> std::result::Result<Download, sqlx::Erro
         max_retries: row.try_get("max_retries")?,
         queued_at: row.try_get("queued_at")?,
         checksum_sha256: row.try_get("checksum_sha256")?,
+        completed_at: row.try_get("completed_at")?,
     }))
 }
 

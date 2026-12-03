@@ -311,6 +311,12 @@ export const DownloadCard = memo(function DownloadCard({
               <dt>Destination</dt>
               <dd className="truncate" title={download.destination}>{download.destination}</dd>
             </div>
+            {download.completedAt && (
+              <div>
+                <dt>Completed</dt>
+                <dd>{formatAdded(download.completedAt)}</dd>
+              </div>
+            )}
             {etaLabel && (
               <div>
                 <dt>ETA</dt>
