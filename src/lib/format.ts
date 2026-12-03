@@ -4,6 +4,14 @@
 import type { Download, DownloadStatus } from "./types";
 
 const BYTE_UNITS = ["B", "KB", "MB", "GB", "TB"];
+const STATUS_LABELS: Record<DownloadStatus, string> = {
+  queued: "Pending",
+  downloading: "Downloading",
+  paused: "Paused",
+  completed: "Complete",
+  failed: "Failed",
+  cancelled: "Cancelled",
+};
 
 export function formatBytes(value?: number | null): string {
   if (!value || value <= 0) {
@@ -44,16 +52,7 @@ export function formatEta(value?: number | null): string {
 }
 
 export function statusLabel(status: DownloadStatus): string {
-  const labels: Record<DownloadStatus, string> = {
-    queued: "Pending",
-    downloading: "Downloading",
-    paused: "Paused",
-    completed: "Complete",
-    failed: "Failed",
-    cancelled: "Cancelled",
-  };
-
-  return labels[status];
+  return STATUS_LABELS[status];
 }
 
 export function progressValue(download: Download): number {
