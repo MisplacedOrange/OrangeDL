@@ -120,7 +120,7 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
       defaultDownloadDirectory: directory.trim(),
       defaultSpeedLimitBps: parseMbps(defaultSpeedLimit),
       globalSpeedLimitBps: parseMbps(globalSpeedLimit),
-      maxConcurrentDownloads: parsePositiveInt(maxConcurrentDownloads, "Maximum concurrent downloads") ?? 1,
+      maxConcurrentDownloads: parsePositiveInt(maxConcurrentDownloads, "Maximum concurrent downloads") ?? 3,
       autoResumeInterruptedDownloads: autoResumeInterrupted,
       closeToTray,
       notificationsEnabled,
