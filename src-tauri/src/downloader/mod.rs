@@ -1527,17 +1527,9 @@ impl DownloadManager {
             downloaded_bytes = 0;
         }
 
-        // Store current validators for future resume validation
-        let _ = database::store_validators(
-            pool,
-            id,
-            response_etag.as_deref(),
-            response_last_modified.as_deref(),
-        )
-        .await;
-
-        // Update filename from Content-Disposition if server provides one
-        if let Some(cd) = response
+        // Capture the Content-Disposition filename and persist it with the
+        // rest of the initial transfer metadata below.
+        let response_file_name = response
             .headers()
             .get(CONTENT_DISPOSITION)
             .and_then(|v| v.to_str().ok())
