@@ -63,6 +63,12 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
   const [autoOpenFolder, setAutoOpenFolder] = useState(
     settings.autoOpenFolderOnCompletion ?? false,
   );
+  const [maxConcurrentDownloads, setMaxConcurrentDownloads] = useState(
+    String(settings.maxConcurrentDownloads),
+  );
+  const [autoResumeInterrupted, setAutoResumeInterrupted] = useState(
+    settings.autoResumeInterruptedDownloads,
+  );
   const [historyRetentionDays, setHistoryRetentionDays] = useState(
     settings.historyRetentionDays ? String(settings.historyRetentionDays) : "",
   );
@@ -96,6 +102,8 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
     setNotificationSound(settings.notificationSound ?? false);
     setBackgroundUpdateNotifications(settings.backgroundUpdateNotifications ?? false);
     setAutoOpenFolder(settings.autoOpenFolderOnCompletion ?? false);
+    setMaxConcurrentDownloads(String(settings.maxConcurrentDownloads));
+    setAutoResumeInterrupted(settings.autoResumeInterruptedDownloads);
     setHistoryRetentionDays(settings.historyRetentionDays ? String(settings.historyRetentionDays) : "");
     setHistoryMaxRows(settings.historyMaxRows ? String(settings.historyMaxRows) : "");
     setTheme(settings.theme);
@@ -112,8 +120,8 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
       defaultDownloadDirectory: directory.trim(),
       defaultSpeedLimitBps: parseMbps(defaultSpeedLimit),
       globalSpeedLimitBps: parseMbps(globalSpeedLimit),
-      maxConcurrentDownloads: settings.maxConcurrentDownloads,
-      autoResumeInterruptedDownloads: settings.autoResumeInterruptedDownloads,
+      maxConcurrentDownloads: parsePositiveInt(maxConcurrentDownloads, "Maximum concurrent downloads") ?? 1,
+      autoResumeInterruptedDownloads: autoResumeInterrupted,
       closeToTray,
       notificationsEnabled,
       notificationSound,
@@ -194,6 +202,8 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
     setNotificationSound(false);
     setBackgroundUpdateNotifications(false);
     setAutoOpenFolder(false);
+    setMaxConcurrentDownloads("3");
+    setAutoResumeInterrupted(false);
     setHistoryRetentionDays("");
     setHistoryMaxRows("");
   }
@@ -276,6 +286,27 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
               onChange={(event) => setAutoOpenFolder(event.target.checked)}
             />
             <span>Open containing folder when a download completes</span>
+          </label>
+
+          <div className="settings-grid-two">
+            <label className="settings-field">
+              <span>Maximum concurrent downloads</span>
+              <input
+                value={maxConcurrentDownloads}
+                onChange={(event) => setMaxConcurrentDownloads(event.target.value)}
+                inputMode="numeric"
+                placeholder="3"
+              />
+            </label>
+          </div>
+
+          <label className="settings-field settings-field--checkbox">
+            <input
+              type="checkbox"
+              checked={autoResumeInterrupted}
+              onChange={(event) => setAutoResumeInterrupted(event.target.checked)}
+            />
+            <span>Automatically resume interrupted downloads on startup</span>
           </label>
 
           <label className="settings-field settings-field--checkbox">
