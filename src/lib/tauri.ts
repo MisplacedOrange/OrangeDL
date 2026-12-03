@@ -44,6 +44,18 @@ export const orangeApi = {
   deleteDownload(id: string) {
     return invoke<string>("delete_download", { id });
   },
+  pauseDownloads(ids: string[]) {
+    return invoke<string[]>("pause_downloads", { ids });
+  },
+  resumeDownloads(ids: string[]) {
+    return invoke<string[]>("resume_downloads", { ids });
+  },
+  cancelDownloads(ids: string[]) {
+    return invoke<string[]>("cancel_downloads", { ids });
+  },
+  deleteDownloads(ids: string[]) {
+    return invoke<string[]>("delete_downloads", { ids });
+  },
   listDownloads() {
     return invoke<Download[]>("list_downloads");
   },

@@ -1206,10 +1206,25 @@
   padding: 0;
 }
 
-.file-kind--video { background: #8b5cf6; }
-.file-kind--audio { background: #ec4899; }
-.file-kind--image { background: #06b6d4; }
-.file-kind--archive { background: #f59e0b; }
-.file-kind--document { background: #3b82f6; }
-.file-kind--program { background: #22c55e; }
-.file-kind--other { background: var(--color-text-muted); }
+.download-select {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+  accent-color: var(--color-accent);
+}
+
+.selection-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid color-mix(in srgb, var(--color-accent) 35%, transparent);
+  background: color-mix(in srgb, var(--color-accent) 10%, transparent);
+  border-radius: 10px;
+  padding: 5px 8px;
+}
+
+.selection-count {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--color-text);
+}
