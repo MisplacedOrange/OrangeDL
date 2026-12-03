@@ -214,23 +214,23 @@ function historyCsv(downloads: Download[]): string {
     "updatedAt",
     "error",
   ];
-  const rows = downloads.map((download) =>
-    [
-      download.id,
-      download.url,
-      download.fileName,
-      download.destination,
-      download.status,
-      download.downloadedBytes,
-      download.totalBytes,
-      download.createdAt,
-      download.updatedAt,
-      download.error,
-    ]
-      .map(csvValue)
-      .join(","),
-  );
-  return [headers.join(","), ...rows].join("\n");
+  const rows = new Array<string>(downloads.length + 1);
+  rows[0] = headers.join(",");
+  for (const [index, download] of downloads.entries()) {
+    rows[index + 1] = [
+      csvValue(download.id),
+      csvValue(download.url),
+      csvValue(download.fileName),
+      csvValue(download.destination),
+      csvValue(download.status),
+      csvValue(download.downloadedBytes),
+      csvValue(download.totalBytes),
+      csvValue(download.createdAt),
+      csvValue(download.updatedAt),
+      csvValue(download.error),
+    ].join(",");
+  }
+  return rows.join("\n");
 }
 
 function exportFile(fileName: string, mimeType: string, body: string) {
