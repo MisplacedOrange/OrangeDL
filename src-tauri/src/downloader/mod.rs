@@ -394,6 +394,33 @@ impl DownloadManager {
         database::set_default_download_directory(&self.pool, &directory.to_string_lossy()).await?;
         database::save_app_settings(&self.pool, &settings).await?;
         self.notify.notify_one();
+        database::set_auto_resume_interrupted(
+            &self.pool,
+            settings.auto_resume_interrupted_downloads,
+        )
+        .await?;
+        database::set_close_to_tray(&self.pool, settings.close_to_tray).await?;
+        database::set_notifications_enabled(&self.pool, settings.notifications_enabled).await?;
+        database::set_notification_sound(&self.pool, settings.notification_sound).await?;
+        database::set_background_update_notifications(
+            &self.pool,
+            settings.background_update_notifications,
+        )
+        .await?;
+        database::set_auto_open_folder_on_completion(
+            &self.pool,
+            settings.auto_open_folder_on_completion,
+        )
+        .await?;
+        database::set_categorize_downloads_by_type(
+            &self.pool,
+            settings.categorize_downloads_by_type,
+        )
+        .await?;
+        database::set_history_retention_days(&self.pool, settings.history_retention_days).await?;
+        database::set_history_max_rows(&self.pool, settings.history_max_rows).await?;
+        database::set_first_run_completed(&self.pool, settings.first_run_completed).await?;
+        database::set_theme(&self.pool, &settings.theme).await?;
         database::get_app_settings(&self.pool, &self.app).await
     }
 
@@ -418,10 +445,16 @@ impl DownloadManager {
             .map(ToOwned::to_owned)
             .unwrap_or_else(|| guess_file_name(&parsed_url, &id));
         let file_name = sanitize_file_name(&guessed_name, &id);
-        let directory = if settings.organize_downloads_by_type {
-            let categorized = directory.join(download_type_directory(&file_name));
-            tokio::fs::create_dir_all(&categorized).await?;
-            categorized
+        let directory = if settings.categorize_downloads_by_type
+            && request
+                .directory
+                .as_deref()
+                .map(str::trim)
+                .unwrap_or_default()
+                .is_empty()
+        {
+            let categorized = directory.join(download_type_category(&file_name));
+            prepare_download_directory(Some(&categorized.to_string_lossy()), directory).await?
         } else {
             directory
         };
@@ -2448,6 +2481,23 @@ fn is_windows_reserved_name(name: &str) -> bool {
             | "LPT8"
             | "LPT9"
     )
+}
+
+fn download_type_category(file_name: &str) -> &'static str {
+    let extension = Path::new(file_name)
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    match extension.as_str() {
+        "zip" | "rar" | "7z" | "tar" | "gz" | "bz2" | "xz" | "zst" => "Archives",
+        "mp4" | "mkv" | "avi" | "mov" | "webm" | "m4v" | "ts" => "Videos",
+        "mp3" | "flac" | "wav" | "ogg" | "m4a" | "aac" | "opus" => "Music",
+        "jpg" | "jpeg" | "png" | "gif" | "webp" | "avif" | "bmp" | "svg" => "Images",
+        "pdf" | "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "txt" | "md" => "Documents",
+        "exe" | "msi" | "dmg" | "pkg" | "deb" | "rpm" | "appimage" => "Programs",
+        _ => "Other",
+    }
 }
 
 async fn prepare_download_directory(requested: Option<&str>, fallback: PathBuf) -> Result<PathBuf> {

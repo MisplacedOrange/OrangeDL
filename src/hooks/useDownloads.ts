@@ -54,7 +54,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   notificationSound: false,
   backgroundUpdateNotifications: false,
   autoOpenFolderOnCompletion: false,
-  organizeDownloadsByType: false,
+  categorizeDownloadsByType: false,
   historyRetentionDays: null,
   historyMaxRows: null,
   firstRunCompleted: false,

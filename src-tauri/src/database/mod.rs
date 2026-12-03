@@ -29,7 +29,7 @@ const KEY_NOTIFICATION_SOUND: &str = "notification_sound";
 const KEY_BACKGROUND_UPDATE_NOTIFICATIONS: &str = "background_update_notifications";
 const KEY_NOTIFIED_UPDATE_VERSION: &str = "notified_update_version";
 const KEY_AUTO_OPEN_FOLDER_ON_COMPLETION: &str = "auto_open_folder_on_completion";
-const KEY_ORGANIZE_DOWNLOADS_BY_TYPE: &str = "organize_downloads_by_type";
+const KEY_CATEGORIZE_DOWNLOADS_BY_TYPE: &str = "categorize_downloads_by_type";
 const KEY_HISTORY_RETENTION_DAYS: &str = "history_retention_days";
 const KEY_HISTORY_MAX_ROWS: &str = "history_max_rows";
 const KEY_FIRST_RUN_COMPLETED: &str = "first_run_completed";
@@ -630,7 +630,7 @@ pub async fn get_app_settings(pool: &SqlitePool, app: &AppHandle) -> Result<AppS
         notification_sound: get_bool(KEY_NOTIFICATION_SOUND, false),
         background_update_notifications: get_bool(KEY_BACKGROUND_UPDATE_NOTIFICATIONS, false),
         auto_open_folder_on_completion: get_bool(KEY_AUTO_OPEN_FOLDER_ON_COMPLETION, false),
-        organize_downloads_by_type: get_bool(KEY_ORGANIZE_DOWNLOADS_BY_TYPE, false),
+        categorize_downloads_by_type: get_bool(KEY_CATEGORIZE_DOWNLOADS_BY_TYPE, false),
         history_retention_days: get_u32(KEY_HISTORY_RETENTION_DAYS),
         history_max_rows: get_u32(KEY_HISTORY_MAX_ROWS),
         first_run_completed: get_bool(KEY_FIRST_RUN_COMPLETED, false),
@@ -778,6 +778,75 @@ pub async fn save_app_settings(pool: &SqlitePool, settings: &AppSettings) -> Res
 
 pub async fn set_default_download_directory(pool: &SqlitePool, directory: &str) -> Result<()> {
     set_setting(pool, KEY_DEFAULT_DOWNLOAD_DIRECTORY, directory).await
+}
+
+pub async fn set_default_speed_limit(
+    pool: &SqlitePool,
+    speed_limit_bps: Option<u64>,
+) -> Result<()> {
+    set_optional_u64(pool, KEY_DEFAULT_SPEED_LIMIT_BPS, speed_limit_bps).await
+}
+
+pub async fn set_global_speed_limit(pool: &SqlitePool, speed_limit_bps: Option<u64>) -> Result<()> {
+    set_optional_u64(pool, KEY_GLOBAL_SPEED_LIMIT_BPS, speed_limit_bps).await
+}
+
+pub async fn set_max_concurrent_downloads(pool: &SqlitePool, value: u32) -> Result<()> {
+    set_setting(
+        pool,
+        KEY_MAX_CONCURRENT_DOWNLOADS,
+        &value.max(1).to_string(),
+    )
+    .await
+}
+
+pub async fn set_auto_resume_interrupted(pool: &SqlitePool, value: bool) -> Result<()> {
+    set_setting(
+        pool,
+        KEY_AUTO_RESUME_INTERRUPTED,
+        if value { "true" } else { "false" },
+    )
+    .await
+}
+
+pub async fn set_close_to_tray(pool: &SqlitePool, value: bool) -> Result<()> {
+    set_bool_setting(pool, KEY_CLOSE_TO_TRAY, value).await
+}
+
+pub async fn set_notifications_enabled(pool: &SqlitePool, value: bool) -> Result<()> {
+    set_bool_setting(pool, KEY_NOTIFICATIONS_ENABLED, value).await
+}
+
+pub async fn set_notification_sound(pool: &SqlitePool, value: bool) -> Result<()> {
+    set_bool_setting(pool, KEY_NOTIFICATION_SOUND, value).await
+}
+
+pub async fn set_background_update_notifications(pool: &SqlitePool, value: bool) -> Result<()> {
+    set_bool_setting(pool, KEY_BACKGROUND_UPDATE_NOTIFICATIONS, value).await
+}
+
+pub async fn set_auto_open_folder_on_completion(pool: &SqlitePool, value: bool) -> Result<()> {
+    set_bool_setting(pool, KEY_AUTO_OPEN_FOLDER_ON_COMPLETION, value).await
+}
+
+pub async fn set_categorize_downloads_by_type(pool: &SqlitePool, value: bool) -> Result<()> {
+    set_bool_setting(pool, KEY_CATEGORIZE_DOWNLOADS_BY_TYPE, value).await
+}
+
+pub async fn set_history_retention_days(pool: &SqlitePool, value: Option<u32>) -> Result<()> {
+    set_optional_u32(pool, KEY_HISTORY_RETENTION_DAYS, value).await
+}
+
+pub async fn set_history_max_rows(pool: &SqlitePool, value: Option<u32>) -> Result<()> {
+    set_optional_u32(pool, KEY_HISTORY_MAX_ROWS, value).await
+}
+
+pub async fn set_first_run_completed(pool: &SqlitePool, value: bool) -> Result<()> {
+    set_bool_setting(pool, KEY_FIRST_RUN_COMPLETED, value).await
+}
+
+pub async fn set_theme(pool: &SqlitePool, theme: &str) -> Result<()> {
+    set_setting(pool, KEY_THEME, theme).await
 }
 
 pub async fn get_download_validators(
