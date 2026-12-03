@@ -269,43 +269,32 @@ pub async fn get_next_queued(pool: &SqlitePool, limit: u32) -> Result<Vec<Downlo
 }
 
 pub async fn get_executor_summary(pool: &SqlitePool) -> Result<ExecutorSummary> {
-    let counts = get_executor_counts(pool).await?;
-    let total_speed = get_total_speed_bps(pool).await?;
-    Ok(ExecutorSummary {
-        active: *counts.get("downloading").unwrap_or(&0),
-        queued: *counts.get("queued").unwrap_or(&0),
-        paused: *counts.get("paused").unwrap_or(&0),
-        completed: *counts.get("completed").unwrap_or(&0),
-        failed: *counts.get("failed").unwrap_or(&0),
-        cancelled: *counts.get("cancelled").unwrap_or(&0),
-        max_concurrent: get_max_concurrent_downloads(pool).await?,
-        total_speed_bps: total_speed,
-    })
-}
-
-pub async fn get_executor_counts(pool: &SqlitePool) -> Result<HashMap<String, i64>> {
-    let rows = sqlx::query("SELECT status, COUNT(*) as cnt FROM downloads GROUP BY status")
-        .fetch_all(pool)
-        .await?;
-
-    let mut map = HashMap::new();
-    for row in rows {
-        let status: String = row.try_get("status").unwrap_or_default();
-        let cnt: i64 = row.try_get("cnt").unwrap_or(0);
-        map.insert(status, cnt);
-    }
-
-    Ok(map)
-}
-
-pub async fn get_total_speed_bps(pool: &SqlitePool) -> Result<f64> {
-    let speed: f64 = sqlx::query_scalar(
-        "SELECT COALESCE(SUM(speed_bps), 0.0) FROM downloads WHERE status = 'downloading'",
+    let row = sqlx::query(
+        r#"
+        SELECT
+            COALESCE(SUM(CASE WHEN status = 'downloading' THEN 1 ELSE 0 END), 0) AS active,
+            COALESCE(SUM(CASE WHEN status = 'queued' THEN 1 ELSE 0 END), 0) AS queued,
+            COALESCE(SUM(CASE WHEN status = 'paused' THEN 1 ELSE 0 END), 0) AS paused,
+            COALESCE(SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END), 0) AS completed,
+            COALESCE(SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END), 0) AS failed,
+            COALESCE(SUM(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END), 0) AS cancelled,
+            COALESCE(SUM(CASE WHEN status = 'downloading' THEN speed_bps ELSE 0 END), 0.0) AS total_speed_bps
+        FROM downloads
+        "#,
     )
     .fetch_one(pool)
     .await?;
 
-    Ok(speed.max(0.0))
+    Ok(ExecutorSummary {
+        active: row.try_get("active")?,
+        queued: row.try_get("queued")?,
+        paused: row.try_get("paused")?,
+        completed: row.try_get("completed")?,
+        failed: row.try_get("failed")?,
+        cancelled: row.try_get("cancelled")?,
+        max_concurrent: get_max_concurrent_downloads(pool).await?,
+        total_speed_bps: row.try_get::<f64, _>("total_speed_bps")?.max(0.0),
+    })
 }
 
 fn estimate_eta(total_bytes: Option<u64>, downloaded_bytes: u64, speed_bps: f64) -> Option<u64> {
@@ -1122,6 +1111,46 @@ mod tests {
         set_max_concurrent_downloads(&pool, 5).await.expect("set");
         let val = get_max_concurrent_downloads(&pool).await.expect("get");
         assert_eq!(val, 5);
+    }
+
+    #[tokio::test]
+    async fn executor_summary_counts_statuses_and_speed() {
+        let pool = in_memory_pool().await;
+
+        for (id, status) in [
+            ("active", crate::models::DownloadStatus::Downloading),
+            ("queued", crate::models::DownloadStatus::Queued),
+            ("paused", crate::models::DownloadStatus::Paused),
+            ("completed", crate::models::DownloadStatus::Completed),
+            ("failed", crate::models::DownloadStatus::Failed),
+            ("cancelled", crate::models::DownloadStatus::Cancelled),
+        ] {
+            let dl = crate::models::Download::new(
+                id.to_string(),
+                format!("https://example.com/{id}.zip"),
+                format!("{id}.zip"),
+                format!("/tmp/{id}.zip"),
+                format!("/tmp/{id}.zip.part"),
+                None,
+            );
+            insert_download(&pool, &dl).await.expect("insert");
+            set_status(&pool, id, status, None)
+                .await
+                .expect("set status");
+        }
+        sqlx::query("UPDATE downloads SET speed_bps = 1024.0 WHERE id = 'active'")
+            .execute(&pool)
+            .await
+            .expect("set speed");
+
+        let summary = get_executor_summary(&pool).await.expect("summary");
+        assert_eq!(summary.active, 1);
+        assert_eq!(summary.queued, 1);
+        assert_eq!(summary.paused, 1);
+        assert_eq!(summary.completed, 1);
+        assert_eq!(summary.failed, 1);
+        assert_eq!(summary.cancelled, 1);
+        assert_eq!(summary.total_speed_bps, 1024.0);
     }
 
     #[tokio::test]
