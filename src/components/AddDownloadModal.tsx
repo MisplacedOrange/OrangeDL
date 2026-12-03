@@ -61,7 +61,7 @@ function expandNumericSequence(url: string): string[] {
   return expanded;
 }
 
-function extractUrls(text: string): string[] {
+export function extractUrls(text: string): string[] {
   const matches = text.match(/https?:\/\/[^\s"'<>]+/gi);
   const extracted = matches ?? text.split(/[\n\r]+/).map((line) => line.trim()).filter(Boolean);
   return Array.from(new Set(extracted.flatMap((url) => expandNumericSequence(url.trim()))));
