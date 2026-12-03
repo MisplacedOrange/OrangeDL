@@ -31,9 +31,20 @@ interface AddDownloadModalProps {
   initialUrl?: string;
   defaultDirectory?: string;
   defaultSpeedLimitBps?: number | null;
+  existingUrls?: readonly string[];
   onClose: () => void;
   onSubmit: (requests: StartDownloadRequest[]) => Promise<void>;
   onVideoUrl?: (url: string) => void;
+}
+
+const EMPTY_URLS: readonly string[] = [];
+
+function canonicalizeUrl(value: string): string {
+  try {
+    return new URL(value.trim()).href;
+  } catch {
+    return value.trim().toLowerCase();
+  }
 }
 
 function extractUrls(text: string): string[] {
@@ -47,6 +58,7 @@ export function AddDownloadModal({
   initialUrl = "",
   defaultDirectory = "",
   defaultSpeedLimitBps = null,
+  existingUrls = EMPTY_URLS,
   onClose,
   onSubmit,
   onVideoUrl,
@@ -62,6 +74,14 @@ export function AddDownloadModal({
   const preflightTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const urls = useMemo(() => extractUrls(urlText), [urlText]);
+  const existingUrlSet = useMemo(
+    () => new Set(existingUrls.map(canonicalizeUrl)),
+    [existingUrls],
+  );
+  const duplicateCount = useMemo(
+    () => urls.filter((url) => existingUrlSet.has(canonicalizeUrl(url))).length,
+    [urls, existingUrlSet],
+  );
   const isMulti = urls.length > 1;
   const singleUrl = urls.length === 1 ? urls[0] : null;
 
@@ -232,6 +252,14 @@ export function AddDownloadModal({
             >
               Pick quality &amp; download
             </button>
+          </div>
+        )}
+
+        {duplicateCount > 0 && (
+          <div className="mt-2 rounded-lg border border-warn/40 bg-warn/10 px-3 py-2 text-sm text-warn">
+            {duplicateCount === 1
+              ? "This URL is already in your download history."
+              : `${duplicateCount} of these URLs are already in your download history.`}
           </div>
         )}
 
