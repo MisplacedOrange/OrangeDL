@@ -97,15 +97,23 @@ fn build_tray_tooltip(summary: &ExecutorSummary) -> String {
     if summary.active == 0 && summary.queued == 0 {
         return "OrangeDL".to_string();
     }
-    let mut parts: Vec<String> = Vec::new();
+    let speed = format_speed_bps(summary.total_speed_bps);
+    let mut tooltip = String::with_capacity(64);
+    tooltip.push_str("OrangeDL \u{2014} ");
     if summary.active > 0 {
-        parts.push(format!("{} active", summary.active));
+        tooltip.push_str(&summary.active.to_string());
+        tooltip.push_str(" active");
     }
     if summary.queued > 0 {
-        parts.push(format!("{} pending", summary.queued));
+        if summary.active > 0 {
+            tooltip.push_str(", ");
+        }
+        tooltip.push_str(&summary.queued.to_string());
+        tooltip.push_str(" pending");
     }
-    let speed = format_speed_bps(summary.total_speed_bps);
-    format!("OrangeDL \u{2014} {} \u{2014} {}", parts.join(", "), speed)
+    tooltip.push_str(" \u{2014} ");
+    tooltip.push_str(&speed);
+    tooltip
 }
 
 fn format_speed_bps(bps: f64) -> String {
