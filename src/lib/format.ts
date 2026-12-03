@@ -44,16 +44,7 @@ export function formatEta(value?: number | null): string {
 }
 
 export function statusLabel(status: DownloadStatus): string {
-  const labels: Record<DownloadStatus, string> = {
-    queued: "Pending",
-    downloading: "Downloading",
-    paused: "Paused",
-    completed: "Complete",
-    failed: "Failed",
-    cancelled: "Cancelled",
-  };
-
-  return labels[status];
+  return STATUS_LABELS[status];
 }
 
 export function progressValue(download: Download): number {
