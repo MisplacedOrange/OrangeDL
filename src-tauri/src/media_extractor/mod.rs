@@ -5,7 +5,10 @@ use futures_util::StreamExt;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+use std::time::SystemTime;
 use tauri::{AppHandle, Manager};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufWriter};
 use tokio_util::sync::CancellationToken;
@@ -92,6 +95,13 @@ fn find_in_path(name: &str) -> Option<PathBuf> {
     None
 }
 
+type VersionCacheKey = (Option<SystemTime>, u64);
+
+fn ytdlp_version_cache() -> &'static Mutex<HashMap<PathBuf, (VersionCacheKey, String)>> {
+    static CACHE: OnceLock<Mutex<HashMap<PathBuf, (VersionCacheKey, String)>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
 pub async fn check_ytdlp(app: &AppHandle) -> YtDlpStatus {
     let Some(exe) = find_ytdlp(app) else {
         return YtDlpStatus {
@@ -101,13 +111,36 @@ pub async fn check_ytdlp(app: &AppHandle) -> YtDlpStatus {
         };
     };
 
-    let version = tokio::process::Command::new(&exe)
-        .arg("--version")
-        .output()
-        .await
+    let metadata = tokio::fs::metadata(&exe).await.ok();
+    let cache_key = metadata.as_ref().map_or((None, 0), |metadata| {
+        (metadata.modified().ok(), metadata.len())
+    });
+
+    let cached = ytdlp_version_cache()
+        .lock()
         .ok()
-        .and_then(|o| String::from_utf8(o.stdout).ok())
-        .map(|v| v.trim().to_owned());
+        .and_then(|cache| cache.get(&exe).cloned())
+        .and_then(|(key, version)| (key == cache_key).then_some(version));
+
+    let version = match cached {
+        Some(version) => Some(version),
+        None => {
+            let probed = tokio::process::Command::new(&exe)
+                .arg("--version")
+                .output()
+                .await
+                .ok()
+                .and_then(|output| String::from_utf8(output.stdout).ok())
+                .map(|version| version.trim().to_owned());
+
+            if let Some(version) = &probed {
+                if let Ok(mut cache) = ytdlp_version_cache().lock() {
+                    cache.insert(exe.clone(), (cache_key, version.clone()));
+                }
+            }
+            probed
+        }
+    };
 
     YtDlpStatus {
         found: true,
