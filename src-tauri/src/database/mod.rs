@@ -404,16 +404,29 @@ pub async fn set_status(
     get_download(pool, id).await
 }
 
-pub async fn set_total_bytes(pool: &SqlitePool, id: &str, total_bytes: Option<u64>) -> Result<()> {
+pub async fn update_transfer_metadata(
+    pool: &SqlitePool,
+    id: &str,
+    total_bytes: Option<u64>,
+    file_name: Option<&str>,
+    etag: Option<&str>,
+    last_modified: Option<&str>,
+) -> Result<()> {
     sqlx::query(
         r#"
         UPDATE downloads
         SET total_bytes = COALESCE(?, total_bytes),
+            file_name = COALESCE(?, file_name),
+            etag = COALESCE(?, etag),
+            last_modified = COALESCE(?, last_modified),
             updated_at = ?
         WHERE id = ?
         "#,
     )
     .bind(total_bytes.map(to_i64))
+    .bind(file_name)
+    .bind(etag)
+    .bind(last_modified)
     .bind(now())
     .bind(id)
     .execute(pool)
@@ -696,35 +709,6 @@ pub async fn clear_validators(pool: &SqlitePool, id: &str) -> Result<()> {
     .execute(pool)
     .await?;
 
-    Ok(())
-}
-
-pub async fn store_validators(
-    pool: &SqlitePool,
-    id: &str,
-    etag: Option<&str>,
-    last_modified: Option<&str>,
-) -> Result<()> {
-    sqlx::query(
-        "UPDATE downloads SET etag = COALESCE(?, etag), last_modified = COALESCE(?, last_modified), updated_at = ? WHERE id = ?",
-    )
-    .bind(etag)
-    .bind(last_modified)
-    .bind(now())
-    .bind(id)
-    .execute(pool)
-    .await?;
-
-    Ok(())
-}
-
-pub async fn update_download_filename(pool: &SqlitePool, id: &str, file_name: &str) -> Result<()> {
-    sqlx::query("UPDATE downloads SET file_name = ?, updated_at = ? WHERE id = ?")
-        .bind(file_name)
-        .bind(now())
-        .bind(id)
-        .execute(pool)
-        .await?;
     Ok(())
 }
 

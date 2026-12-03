@@ -1326,28 +1326,15 @@ impl DownloadManager {
             downloaded_bytes = 0;
         }
 
-        // Store current validators for future resume validation
-        let _ = database::store_validators(
-            pool,
-            id,
-            response_etag.as_deref(),
-            response_last_modified.as_deref(),
-        )
-        .await;
-
-        // Update filename from Content-Disposition if server provides one
-        if let Some(cd) = response
+        // Capture the Content-Disposition filename and persist it with the
+        // rest of the initial transfer metadata below.
+        let response_file_name = response
             .headers()
             .get(CONTENT_DISPOSITION)
-            .and_then(|v| v.to_str().ok())
-        {
-            if let Some(name) = parse_content_disposition_filename(cd) {
-                let sanitized = sanitize_file_name(&name, id);
-                if sanitized != download.file_name {
-                    let _ = database::update_download_filename(pool, id, &sanitized).await;
-                }
-            }
-        }
+            .and_then(|value| value.to_str().ok())
+            .and_then(parse_content_disposition_filename)
+            .map(|name| sanitize_file_name(&name, id))
+            .filter(|name| name != &download.file_name);
 
         let total_bytes = content_range_total(response.headers())
             .or_else(|| {
@@ -1357,7 +1344,15 @@ impl DownloadManager {
             })
             .or(download.total_bytes);
 
-        database::set_total_bytes(pool, id, total_bytes).await?;
+        database::update_transfer_metadata(
+            pool,
+            id,
+            total_bytes,
+            response_file_name.as_deref(),
+            response_etag.as_deref(),
+            response_last_modified.as_deref(),
+        )
+        .await?;
 
         let identity_encoded = response
             .headers()
