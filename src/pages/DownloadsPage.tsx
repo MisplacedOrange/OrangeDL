@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2025 MisplacedOrange
 // SPDX-License-Identifier: GPL-3.0-only
 
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { startTransition, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { clsx } from "clsx";
 import { AddDownloadModal } from "../components/AddDownloadModal";
@@ -575,7 +575,7 @@ export function DownloadsPage({
             <button
               key={item.id}
               type="button"
-              onClick={() => setFilter(item.id)}
+              onClick={() => startTransition(() => setFilter(item.id))}
               className={filter === item.id ? "active" : ""}
             >
               {item.label}
@@ -605,7 +605,7 @@ export function DownloadsPage({
           <span className="sr-only">Sort downloads</span>
           <select
             value={sort}
-            onChange={(event) => setSort(event.target.value as SortId)}
+            onChange={(event) => startTransition(() => setSort(event.target.value as SortId))}
             aria-label="Sort downloads"
           >
             {sortOptions.map((option) => (
@@ -619,7 +619,7 @@ export function DownloadsPage({
             <span className="sr-only">Filter downloads by source</span>
             <select
               value={activeSource}
-              onChange={(event) => setSource(event.target.value)}
+              onChange={(event) => startTransition(() => setSource(event.target.value))}
               aria-label="Filter downloads by source"
             >
               <option value="all">All sources ({downloads.length})</option>
