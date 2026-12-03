@@ -1203,33 +1203,17 @@
 }
 
 
-.download-select {
-  width: 15px;
-  height: 15px;
-  margin: 0 4px 0 0;
-  accent-color: var(--accent);
-  flex: 0 0 auto;
+.speed-sparkline {
+  width: 72px;
+  height: 18px;
+  overflow: visible;
 }
 
-.download-row.is-selected {
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
-}
-
-.selection-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--border);
-  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
-  font-size: 13px;
-}
-
-.selection-toolbar button {
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  background: var(--surface);
-  color: inherit;
-  padding: 5px 9px;
-  cursor: pointer;
+.speed-sparkline polyline {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
 }
