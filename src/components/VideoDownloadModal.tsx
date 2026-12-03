@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2025 MisplacedOrange
 // SPDX-License-Identifier: GPL-3.0-only
 
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, memo, useCallback, useEffect, useState } from "react";
 import { clsx } from "clsx";
 import { orangeApi } from "../lib/tauri";
 import type { VideoInfo, YtDlpStatus, StartVideoDownloadRequest } from "../lib/types";
@@ -23,7 +23,7 @@ function formatDuration(secs: number): string {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
-export function VideoDownloadModal({
+export const VideoDownloadModal = memo(function VideoDownloadModal({
   open,
   url,
   defaultDirectory = "",
@@ -268,4 +268,4 @@ export function VideoDownloadModal({
       </form>
     </div>
   );
-}
+});
