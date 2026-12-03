@@ -2410,18 +2410,27 @@ fn parse_content_disposition_filename(value: &str) -> Option<String> {
 }
 
 fn percent_decode(s: &str) -> Option<String> {
-    let mut bytes = Vec::with_capacity(s.len());
-    let mut chars = s.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '%' {
-            let h1 = chars.next()?;
-            let h2 = chars.next()?;
-            let hex = format!("{h1}{h2}");
-            bytes.push(u8::from_str_radix(&hex, 16).ok()?);
+    fn hex_value(byte: u8) -> Option<u8> {
+        match byte {
+            b'0'..=b'9' => Some(byte - b'0'),
+            b'a'..=b'f' => Some(byte - b'a' + 10),
+            b'A'..=b'F' => Some(byte - b'A' + 10),
+            _ => None,
+        }
+    }
+
+    let input = s.as_bytes();
+    let mut bytes = Vec::with_capacity(input.len());
+    let mut index = 0;
+    while index < input.len() {
+        if input[index] == b'%' {
+            let h1 = hex_value(*input.get(index + 1)?)?;
+            let h2 = hex_value(*input.get(index + 2)?)?;
+            bytes.push((h1 << 4) | h2);
+            index += 3;
         } else {
-            let mut buf = [0u8; 4];
-            let encoded = c.encode_utf8(&mut buf);
-            bytes.extend_from_slice(encoded.as_bytes());
+            bytes.push(input[index]);
+            index += 1;
         }
     }
     String::from_utf8(bytes).ok()
