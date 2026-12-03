@@ -23,6 +23,7 @@ const KEY_CLOSE_TO_TRAY: &str = "close_to_tray";
 const KEY_NOTIFICATIONS_ENABLED: &str = "notifications_enabled";
 const KEY_NOTIFICATION_SOUND: &str = "notification_sound";
 const KEY_BACKGROUND_UPDATE_NOTIFICATIONS: &str = "background_update_notifications";
+const KEY_NOTIFIED_UPDATE_VERSION: &str = "notified_update_version";
 const KEY_AUTO_OPEN_FOLDER_ON_COMPLETION: &str = "auto_open_folder_on_completion";
 const KEY_HISTORY_RETENTION_DAYS: &str = "history_retention_days";
 const KEY_HISTORY_MAX_ROWS: &str = "history_max_rows";
@@ -647,6 +648,14 @@ pub async fn set_notification_sound(pool: &SqlitePool, value: bool) -> Result<()
 
 pub async fn set_background_update_notifications(pool: &SqlitePool, value: bool) -> Result<()> {
     set_bool_setting(pool, KEY_BACKGROUND_UPDATE_NOTIFICATIONS, value).await
+}
+
+pub async fn get_notified_update_version(pool: &SqlitePool) -> Result<Option<String>> {
+    get_setting(pool, KEY_NOTIFIED_UPDATE_VERSION).await
+}
+
+pub async fn set_notified_update_version(pool: &SqlitePool, value: &str) -> Result<()> {
+    set_setting(pool, KEY_NOTIFIED_UPDATE_VERSION, value).await
 }
 
 pub async fn set_auto_open_folder_on_completion(pool: &SqlitePool, value: bool) -> Result<()> {

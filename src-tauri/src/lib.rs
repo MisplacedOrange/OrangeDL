@@ -49,6 +49,58 @@ pub fn run() {
                 }
             });
 
+            let update_manager = Arc::clone(&manager);
+            let update_pool = pool.clone();
+            let update_app = app_handle.clone();
+            tauri::async_runtime::spawn(async move {
+                use tauri_plugin_notification::NotificationExt;
+
+                loop {
+                    let enabled = update_manager
+                        .app_settings()
+                        .await
+                        .map(|settings| {
+                            settings.background_update_notifications
+                                && settings.notifications_enabled
+                        })
+                        .unwrap_or(false);
+
+                    if enabled {
+                        if let Ok(result) = update_manager.check_for_updates().await {
+                            if result.update_available {
+                                if let Some(latest) = result.latest_version.as_deref() {
+                                    let already_notified =
+                                        database::get_notified_update_version(&update_pool)
+                                            .await
+                                            .ok()
+                                            .flatten()
+                                            .as_deref()
+                                            == Some(latest);
+                                    if !already_notified {
+                                        let _ = update_app
+                                            .notification()
+                                            .builder()
+                                            .title("OrangeDL update available")
+                                            .body(format!(
+                                                "Version {latest} is available (current {}).",
+                                                result.current_version
+                                            ))
+                                            .show();
+                                        let _ = database::set_notified_update_version(
+                                            &update_pool,
+                                            latest,
+                                        )
+                                        .await;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    tokio::time::sleep(std::time::Duration::from_secs(24 * 60 * 60)).await;
+                }
+            });
+
             let executor = DownloadExecutor::new(app_handle.clone(), pool, manager, notify);
             executor.start();
 
