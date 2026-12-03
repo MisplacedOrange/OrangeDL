@@ -340,6 +340,9 @@ export function DownloadsPage({
       const matchesSource = activeSource === "all" || downloadSourceName(download) === activeSource;
       return matchesSearch && matchesFilter && matchesSource;
     });
+    if (sort === "newest" && pinnedIds.size === 0) {
+      return matches;
+    }
     return [...matches].sort((a, b) => {
       const pinnedOrder = Number(pinnedIds.has(b.id)) - Number(pinnedIds.has(a.id));
       if (pinnedOrder !== 0) return pinnedOrder;
