@@ -367,52 +367,8 @@ impl DownloadManager {
         )
         .await?;
         database::set_default_download_directory(&self.pool, &directory.to_string_lossy()).await?;
-        database::set_default_speed_limit(
-            &self.pool,
-            settings.default_speed_limit_bps.filter(|v| *v > 0),
-        )
-        .await?;
-        database::set_global_speed_limit(
-            &self.pool,
-            settings.global_speed_limit_bps.filter(|v| *v > 0),
-        )
-        .await?;
-        database::set_max_concurrent_downloads(&self.pool, settings.max_concurrent_downloads)
-            .await?;
-        database::set_segment_connections(&self.pool, settings.segment_connections).await?;
+        database::save_app_settings(&self.pool, &settings).await?;
         self.notify.notify_one();
-        database::set_auto_resume_interrupted(
-            &self.pool,
-            settings.auto_resume_interrupted_downloads,
-        )
-        .await?;
-        database::set_download_schedule(
-            &self.pool,
-            settings.download_schedule_enabled,
-            settings.download_schedule_start_minute,
-            settings.download_schedule_end_minute,
-        )
-        .await?;
-        database::set_close_to_tray(&self.pool, settings.close_to_tray).await?;
-        database::set_notifications_enabled(&self.pool, settings.notifications_enabled).await?;
-        database::set_notification_sound(&self.pool, settings.notification_sound).await?;
-        database::set_background_update_notifications(
-            &self.pool,
-            settings.background_update_notifications,
-        )
-        .await?;
-        database::set_auto_open_folder_on_completion(
-            &self.pool,
-            settings.auto_open_folder_on_completion,
-        )
-        .await?;
-        database::set_organize_downloads_by_type(&self.pool, settings.organize_downloads_by_type)
-            .await?;
-        database::set_history_retention_days(&self.pool, settings.history_retention_days).await?;
-        database::set_history_max_rows(&self.pool, settings.history_max_rows).await?;
-        database::set_first_run_completed(&self.pool, settings.first_run_completed).await?;
-        database::set_theme(&self.pool, &settings.theme).await?;
-        database::set_default_video_quality(&self.pool, &settings.default_video_quality).await?;
         database::get_app_settings(&self.pool, &self.app).await
     }
 
