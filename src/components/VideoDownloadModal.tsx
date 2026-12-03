@@ -43,6 +43,16 @@ export function VideoDownloadModal({
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
 
+  const loadVideoInfo = useCallback((videoUrl: string) => {
+    setFetching(true);
+    setFetchError("");
+    orangeApi
+      .fetchVideoInfo(videoUrl)
+      .then((videoInfo) => setInfo(videoInfo))
+      .catch((fetchVideoError) => setFetchError(String(fetchVideoError)))
+      .finally(() => setFetching(false));
+  }, []);
+
   // Check yt-dlp and fetch video info when modal opens
   useEffect(() => {
     if (!open) return;
@@ -56,15 +66,10 @@ export function VideoDownloadModal({
     orangeApi.checkYtdlp().then((status) => {
       setYtdlp(status);
       if (status.found && url) {
-        setFetching(true);
-        orangeApi
-          .fetchVideoInfo(url)
-          .then((i) => setInfo(i))
-          .catch((e) => setFetchError(String(e)))
-          .finally(() => setFetching(false));
+        loadVideoInfo(url);
       }
     });
-  }, [open, url, defaultDirectory]);
+  }, [open, url, defaultDirectory, loadVideoInfo]);
 
   const handleInstall = useCallback(async () => {
     setInstalling(true);
@@ -74,19 +79,14 @@ export function VideoDownloadModal({
       const status = await orangeApi.checkYtdlp();
       setYtdlp(status);
       if (status.found && url) {
-        setFetching(true);
-        orangeApi
-          .fetchVideoInfo(url)
-          .then((i) => setInfo(i))
-          .catch((e) => setFetchError(String(e)))
-          .finally(() => setFetching(false));
+        loadVideoInfo(url);
       }
     } catch (e) {
       setInstallError(String(e));
     } finally {
       setInstalling(false);
     }
-  }, [url]);
+  }, [url, loadVideoInfo]);
 
   const handlePickDirectory = useCallback(async () => {
     try {
