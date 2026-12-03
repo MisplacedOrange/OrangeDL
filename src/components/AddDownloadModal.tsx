@@ -91,7 +91,7 @@ export function AddDownloadModal({
   // Preflight with debounce for single URL
   useEffect(() => {
     if (preflightTimer.current) clearTimeout(preflightTimer.current);
-    if (!singleUrl || !/^https?:\/\//i.test(singleUrl)) {
+    if (!open || !singleUrl || !/^https?:\/\//i.test(singleUrl)) {
       setPreflight(null);
       return;
     }
@@ -112,7 +112,7 @@ export function AddDownloadModal({
     return () => {
       if (preflightTimer.current) clearTimeout(preflightTimer.current);
     };
-  }, [singleUrl]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open, singleUrl]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const parsedName = useMemo(() => {
     if (!singleUrl) return "";
