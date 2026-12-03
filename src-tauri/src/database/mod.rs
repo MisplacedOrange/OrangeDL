@@ -269,43 +269,40 @@ pub async fn get_next_queued(pool: &SqlitePool, limit: u32) -> Result<Vec<Downlo
 }
 
 pub async fn get_executor_summary(pool: &SqlitePool) -> Result<ExecutorSummary> {
-    let counts = get_executor_counts(pool).await?;
-    let total_speed = get_total_speed_bps(pool).await?;
-    Ok(ExecutorSummary {
-        active: *counts.get("downloading").unwrap_or(&0),
-        queued: *counts.get("queued").unwrap_or(&0),
-        paused: *counts.get("paused").unwrap_or(&0),
-        completed: *counts.get("completed").unwrap_or(&0),
-        failed: *counts.get("failed").unwrap_or(&0),
-        cancelled: *counts.get("cancelled").unwrap_or(&0),
-        max_concurrent: get_max_concurrent_downloads(pool).await?,
-        total_speed_bps: total_speed,
-    })
-}
-
-pub async fn get_executor_counts(pool: &SqlitePool) -> Result<HashMap<String, i64>> {
-    let rows = sqlx::query("SELECT status, COUNT(*) as cnt FROM downloads GROUP BY status")
-        .fetch_all(pool)
-        .await?;
-
-    let mut map = HashMap::new();
-    for row in rows {
-        let status: String = row.try_get("status").unwrap_or_default();
-        let cnt: i64 = row.try_get("cnt").unwrap_or(0);
-        map.insert(status, cnt);
-    }
-
-    Ok(map)
-}
-
-pub async fn get_total_speed_bps(pool: &SqlitePool) -> Result<f64> {
-    let speed: f64 = sqlx::query_scalar(
-        "SELECT COALESCE(SUM(speed_bps), 0.0) FROM downloads WHERE status = 'downloading'",
+    let row = sqlx::query(
+        r#"
+        SELECT
+            COALESCE(SUM(status = 'downloading'), 0) AS active,
+            COALESCE(SUM(status = 'queued'), 0) AS queued,
+            COALESCE(SUM(status = 'paused'), 0) AS paused,
+            COALESCE(SUM(status = 'completed'), 0) AS completed,
+            COALESCE(SUM(status = 'failed'), 0) AS failed,
+            COALESCE(SUM(status = 'cancelled'), 0) AS cancelled,
+            COALESCE(SUM(CASE WHEN status = 'downloading' THEN speed_bps ELSE 0 END), 0.0) AS total_speed_bps,
+            (SELECT value FROM settings WHERE key = ?) AS max_concurrent_value
+        FROM downloads
+        "#,
     )
+    .bind(KEY_MAX_CONCURRENT_DOWNLOADS)
     .fetch_one(pool)
     .await?;
 
-    Ok(speed.max(0.0))
+    let max_concurrent = row
+        .try_get::<Option<String>, _>("max_concurrent_value")?
+        .and_then(|value| value.parse::<u32>().ok())
+        .filter(|value| *value > 0)
+        .unwrap_or(3);
+
+    Ok(ExecutorSummary {
+        active: row.try_get("active")?,
+        queued: row.try_get("queued")?,
+        paused: row.try_get("paused")?,
+        completed: row.try_get("completed")?,
+        failed: row.try_get("failed")?,
+        cancelled: row.try_get("cancelled")?,
+        max_concurrent,
+        total_speed_bps: row.try_get::<f64, _>("total_speed_bps")?.max(0.0),
+    })
 }
 
 fn estimate_eta(total_bytes: Option<u64>, downloaded_bytes: u64, speed_bps: f64) -> Option<u64> {
