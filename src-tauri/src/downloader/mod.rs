@@ -198,14 +198,14 @@ enum DownloadExit {
 pub struct DownloadManager {
     app: AppHandle,
     pool: SqlitePool,
-    client: Client,
+    client: RwLock<Client>,
     tasks: Arc<RwLock<HashMap<String, RunningDownload>>>,
     progress_tx: ProgressSender,
     notify: Arc<Notify>,
 }
 
 impl DownloadManager {
-    pub fn new(app: AppHandle, pool: SqlitePool) -> Self {
+    pub fn new(app: AppHandle, pool: SqlitePool, proxy_url: Option<&str>) -> Self {
         let (progress_tx, mut progress_rx) =
             mpsc::channel::<DownloadEvent>(PROGRESS_EVENT_CAPACITY);
         let app_for_events = app.clone();
@@ -292,21 +292,15 @@ impl DownloadManager {
             }
         });
 
-        let client = Client::builder()
-            .redirect(download_redirect_policy())
-            .connect_timeout(Duration::from_secs(20))
-            .read_timeout(STALL_TIMEOUT)
-            .timeout(Duration::from_secs(60 * 60 * 24))
-            .pool_max_idle_per_host(MAX_IDLE_CONNECTIONS_PER_HOST)
-            .tcp_nodelay(true)
-            .http1_only()
-            .build()
-            .expect("reqwest client configuration should be valid");
+        let client = build_http_client(proxy_url).unwrap_or_else(|error| {
+            eprintln!("invalid stored proxy configuration ignored: {error}");
+            build_http_client(None).expect("default reqwest client configuration should be valid")
+        });
 
         Self {
             app,
             pool,
-            client,
+            client: RwLock::new(client),
             tasks: Arc::new(RwLock::new(HashMap::new())),
             progress_tx,
             notify: Arc::new(Notify::new()),
@@ -318,7 +312,7 @@ impl DownloadManager {
     }
 
     pub fn client(&self) -> Client {
-        self.client.clone()
+        self.client.read().unwrap().clone()
     }
 
     pub fn active_count(&self) -> usize {
@@ -375,6 +369,9 @@ impl DownloadManager {
             settings.global_speed_limit_bps.filter(|v| *v > 0),
         )
         .await?;
+        let proxy_url = validate_proxy_url(settings.proxy_url.as_deref())?;
+        database::set_proxy_url(&self.pool, proxy_url.as_deref()).await?;
+        *self.client.write().unwrap() = build_http_client(proxy_url.as_deref())?;
         database::set_max_concurrent_downloads(&self.pool, settings.max_concurrent_downloads)
             .await?;
         self.notify.notify_one();
@@ -619,7 +616,7 @@ impl DownloadManager {
 
         let response = tokio::time::timeout(
             Duration::from_secs(15),
-            self.client.head(url.clone()).send(),
+            self.client().head(url.clone()).send(),
         )
         .await
         .map_err(|_| DownloadError::Config("preflight timed out".into()))??;
@@ -723,7 +720,7 @@ impl DownloadManager {
         let current_version = env!("CARGO_PKG_VERSION").to_owned();
         let response = tokio::time::timeout(
             Duration::from_secs(15),
-            self.client
+            self.client()
                 .get("https://api.github.com/repos/misplacedorange/OrangeDL/releases/latest")
                 .header("User-Agent", "OrangeDL update check")
                 .send(),
@@ -865,7 +862,7 @@ impl DownloadManager {
 
         let control = DownloadControl { token, intent };
         let pool = self.pool.clone();
-        let client = self.client.clone();
+        let client = self.client();
         let progress_tx = self.progress_tx.clone();
         let tasks = Arc::clone(&self.tasks);
         let notify = Arc::clone(&self.notify);
@@ -2353,6 +2350,47 @@ fn is_blocked_ip(ip: IpAddr) -> bool {
                 || is_link_local
         }
     }
+}
+
+fn validate_proxy_url(value: Option<&str>) -> Result<Option<String>> {
+    let Some(value) = value.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Ok(None);
+    };
+    let parsed = Url::parse(value)?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err(DownloadError::Config(
+            "proxy URL must use http or https".to_owned(),
+        ));
+    }
+    if parsed.host_str().is_none() {
+        return Err(DownloadError::Config(
+            "proxy URL must include a host".to_owned(),
+        ));
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err(DownloadError::Config(
+            "proxy URLs with embedded credentials are not supported".to_owned(),
+        ));
+    }
+    Ok(Some(parsed.to_string()))
+}
+
+fn build_http_client(proxy_url: Option<&str>) -> Result<Client> {
+    let mut builder = Client::builder()
+        .redirect(download_redirect_policy())
+        .connect_timeout(Duration::from_secs(20))
+        .read_timeout(STALL_TIMEOUT)
+        .timeout(Duration::from_secs(60 * 60 * 24))
+        .pool_max_idle_per_host(MAX_IDLE_CONNECTIONS_PER_HOST)
+        .tcp_nodelay(true)
+        .http1_only();
+    if let Some(proxy_url) = proxy_url {
+        builder = builder.proxy(
+            reqwest::Proxy::all(proxy_url)
+                .map_err(|error| DownloadError::Config(format!("invalid proxy: {error}")))?,
+        );
+    }
+    builder.build().map_err(DownloadError::from)
 }
 
 fn download_redirect_policy() -> reqwest::redirect::Policy {

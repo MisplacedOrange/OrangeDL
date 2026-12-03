@@ -17,6 +17,7 @@ use tauri::{AppHandle, Manager};
 const KEY_DEFAULT_DOWNLOAD_DIRECTORY: &str = "default_download_directory";
 const KEY_DEFAULT_SPEED_LIMIT_BPS: &str = "default_speed_limit_bps";
 const KEY_GLOBAL_SPEED_LIMIT_BPS: &str = "global_speed_limit_bps";
+const KEY_PROXY_URL: &str = "proxy_url";
 const KEY_MAX_CONCURRENT_DOWNLOADS: &str = "max_concurrent_downloads";
 const KEY_AUTO_RESUME_INTERRUPTED: &str = "auto_resume_interrupted_downloads";
 const KEY_CLOSE_TO_TRAY: &str = "close_to_tray";
@@ -565,6 +566,10 @@ pub async fn get_app_settings(pool: &SqlitePool, app: &AppHandle) -> Result<AppS
         default_download_directory,
         default_speed_limit_bps: get_u64(KEY_DEFAULT_SPEED_LIMIT_BPS),
         global_speed_limit_bps: get_u64(KEY_GLOBAL_SPEED_LIMIT_BPS),
+        proxy_url: get(KEY_PROXY_URL)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(ToOwned::to_owned),
         max_concurrent_downloads: get_u32(KEY_MAX_CONCURRENT_DOWNLOADS).unwrap_or(3),
         auto_resume_interrupted_downloads: get_bool(KEY_AUTO_RESUME_INTERRUPTED, false),
         close_to_tray: get_bool(KEY_CLOSE_TO_TRAY, true),
@@ -613,6 +618,20 @@ pub async fn set_default_speed_limit(
 
 pub async fn set_global_speed_limit(pool: &SqlitePool, speed_limit_bps: Option<u64>) -> Result<()> {
     set_optional_u64(pool, KEY_GLOBAL_SPEED_LIMIT_BPS, speed_limit_bps).await
+}
+
+pub async fn set_proxy_url(pool: &SqlitePool, value: Option<&str>) -> Result<()> {
+    match value.map(str::trim).filter(|value| !value.is_empty()) {
+        Some(value) => set_setting(pool, KEY_PROXY_URL, value).await,
+        None => delete_setting(pool, KEY_PROXY_URL).await,
+    }
+}
+
+pub async fn get_proxy_url(pool: &SqlitePool) -> Result<Option<String>> {
+    Ok(get_setting(pool, KEY_PROXY_URL)
+        .await?
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty()))
 }
 
 pub async fn set_max_concurrent_downloads(pool: &SqlitePool, value: u32) -> Result<()> {

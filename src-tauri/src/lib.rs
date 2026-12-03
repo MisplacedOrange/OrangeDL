@@ -35,7 +35,14 @@ pub fn run() {
         .setup(|app| {
             let app_handle = app.handle().clone();
             let pool = tauri::async_runtime::block_on(database::connect(&app_handle))?;
-            let manager = Arc::new(DownloadManager::new(app_handle.clone(), pool.clone()));
+            let proxy_url = tauri::async_runtime::block_on(database::get_proxy_url(&pool))
+                .ok()
+                .flatten();
+            let manager = Arc::new(DownloadManager::new(
+                app_handle.clone(),
+                pool.clone(),
+                proxy_url.as_deref(),
+            ));
             let notify = manager.notify();
             let init_manager = Arc::clone(&manager);
 

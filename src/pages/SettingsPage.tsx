@@ -52,6 +52,7 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
   const [directory, setDirectory] = useState(settings.defaultDownloadDirectory);
   const [defaultSpeedLimit, setDefaultSpeedLimit] = useState(mbps(settings.defaultSpeedLimitBps));
   const [globalSpeedLimit, setGlobalSpeedLimit] = useState(mbps(settings.globalSpeedLimitBps));
+  const [proxyUrl, setProxyUrl] = useState(settings.proxyUrl ?? "");
   const [closeToTray, setCloseToTray] = useState(settings.closeToTray ?? true);
   const [notificationsEnabled, setNotificationsEnabled] = useState(
     settings.notificationsEnabled ?? true,
@@ -91,6 +92,7 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
     setDirectory(settings.defaultDownloadDirectory);
     setDefaultSpeedLimit(mbps(settings.defaultSpeedLimitBps));
     setGlobalSpeedLimit(mbps(settings.globalSpeedLimitBps));
+    setProxyUrl(settings.proxyUrl ?? "");
     setCloseToTray(settings.closeToTray ?? true);
     setNotificationsEnabled(settings.notificationsEnabled ?? true);
     setNotificationSound(settings.notificationSound ?? false);
@@ -112,6 +114,7 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
       defaultDownloadDirectory: directory.trim(),
       defaultSpeedLimitBps: parseMbps(defaultSpeedLimit),
       globalSpeedLimitBps: parseMbps(globalSpeedLimit),
+      proxyUrl: proxyUrl.trim() || null,
       maxConcurrentDownloads: settings.maxConcurrentDownloads,
       autoResumeInterruptedDownloads: settings.autoResumeInterruptedDownloads,
       closeToTray,
@@ -152,6 +155,7 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
         defaultDownloadDirectory: parsed.defaultDownloadDirectory ?? settings.defaultDownloadDirectory,
         defaultSpeedLimitBps: parsed.defaultSpeedLimitBps ?? null,
         globalSpeedLimitBps: parsed.globalSpeedLimitBps ?? null,
+        proxyUrl: parsed.proxyUrl ?? null,
         maxConcurrentDownloads: parsed.maxConcurrentDownloads ?? settings.maxConcurrentDownloads,
         autoResumeInterruptedDownloads: parsed.autoResumeInterruptedDownloads ?? settings.autoResumeInterruptedDownloads,
         closeToTray: parsed.closeToTray ?? settings.closeToTray,
@@ -296,6 +300,17 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
               <p>Caps are stored in megabytes per second.</p>
             </div>
           </div>
+
+          <label className="settings-field">
+            <span>HTTP/HTTPS proxy</span>
+            <input
+              value={proxyUrl}
+              onChange={(event) => setProxyUrl(event.target.value)}
+              placeholder="http://127.0.0.1:8080"
+              spellCheck={false}
+            />
+            <small>Applies to newly started transfers; embedded proxy credentials are not stored.</small>
+          </label>
 
           <label className="settings-field">
             <span>Default speed limit MB/s</span>

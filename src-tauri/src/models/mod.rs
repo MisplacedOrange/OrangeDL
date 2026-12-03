@@ -72,6 +72,7 @@ pub struct AppSettings {
     pub default_download_directory: String,
     pub default_speed_limit_bps: Option<u64>,
     pub global_speed_limit_bps: Option<u64>,
+    pub proxy_url: Option<String>,
     pub max_concurrent_downloads: u32,
     pub auto_resume_interrupted_downloads: bool,
     pub close_to_tray: bool,
