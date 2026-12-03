@@ -671,20 +671,20 @@ impl DownloadManager {
     }
 
     pub async fn open_file(&self, id: &str) -> Result<()> {
-        let download = self.completed_download(id).await?;
+        let (destination, _) = self.completed_file_context(id).await?;
         use tauri_plugin_opener::OpenerExt;
         self.app
             .opener()
-            .open_path(download.destination, None::<String>)
+            .open_path(destination, None::<String>)
             .map_err(|e| DownloadError::Config(e.to_string()))
     }
 
     pub async fn reveal_in_explorer(&self, id: &str) -> Result<()> {
-        let download = self.completed_download(id).await?;
+        let (destination, _) = self.completed_file_context(id).await?;
         use tauri_plugin_opener::OpenerExt;
         self.app
             .opener()
-            .reveal_item_in_dir(download.destination)
+            .reveal_item_in_dir(destination)
             .map_err(|e| DownloadError::Config(e.to_string()))
     }
 
@@ -693,20 +693,15 @@ impl DownloadManager {
         id: &str,
         expected_sha256: Option<String>,
     ) -> Result<ChecksumResult> {
-        let download = self.completed_download(id).await?;
+        let (destination, stored_checksum) = self.completed_file_context(id).await?;
 
         let expected = expected_sha256
             .as_deref()
             .map(normalize_sha256)
             .transpose()?
-            .or_else(|| {
-                download
-                    .checksum_sha256
-                    .clone()
-                    .map(|value| value.to_ascii_lowercase())
-            });
+            .or_else(|| stored_checksum.map(|value| value.to_ascii_lowercase()));
 
-        let computed = compute_sha256(Path::new(&download.destination)).await?;
+        let computed = compute_sha256(Path::new(&destination)).await?;
         if let Some(expected) = expected.as_deref() {
             let _ = database::set_download_checksum(&self.pool, id, Some(expected)).await?;
         }
@@ -1697,16 +1692,16 @@ impl DownloadManager {
             .ok_or(DownloadError::NotFound)
     }
 
-    async fn completed_download(&self, id: &str) -> Result<Download> {
-        let download = database::get_download(&self.pool, id)
+    async fn completed_file_context(&self, id: &str) -> Result<(String, Option<String>)> {
+        let (destination, checksum, status) = database::get_file_command_context(&self.pool, id)
             .await?
             .ok_or(DownloadError::NotFound)?;
 
-        if download.status != DownloadStatus::Completed {
-            return Err(DownloadError::InvalidState(download.status));
+        if status != DownloadStatus::Completed {
+            return Err(DownloadError::InvalidState(status));
         }
 
-        Ok(download)
+        Ok((destination, checksum))
     }
 }
 
