@@ -297,6 +297,12 @@ export const DownloadCard = memo(function DownloadCard({
                 <input
                   value={speedDraft}
                   onChange={(event) => setSpeedDraft(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      void saveOptions();
+                    }
+                  }}
                   inputMode="decimal"
                   placeholder="Unlimited"
                   aria-label={`Speed limit for ${download.fileName}`}
@@ -349,6 +355,12 @@ export const DownloadCard = memo(function DownloadCard({
                 <input
                   value={renameDraft}
                   onChange={(event) => setRenameDraft(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      void doRename();
+                    }
+                  }}
                   placeholder={download.fileName}
                   aria-label={`New name for ${download.fileName}`}
                 />
