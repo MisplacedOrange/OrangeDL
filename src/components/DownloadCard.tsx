@@ -6,6 +6,8 @@ import { clsx } from "clsx";
 import type { ChecksumResult, Download, UpdateDownloadOptionsRequest } from "../lib/types";
 import { formatBytes, formatEta, formatSpeed, progressValue, statusLabel } from "../lib/format";
 
+const TERMINAL_STATUSES: ReadonlySet<Download["status"]> = new Set(["completed", "cancelled", "failed"]);
+
 interface DownloadCardProps {
   download: Download;
   pinned?: boolean;
@@ -89,9 +91,9 @@ export const DownloadCard = memo(function DownloadCard({
   const progress = progressValue(download);
   const canPause = download.status === "downloading" || download.status === "queued";
   const canResume = download.status === "paused" || download.status === "failed";
-  const canCancel = !["completed", "cancelled", "failed"].includes(download.status);
-  const canDelete = ["completed", "cancelled", "failed"].includes(download.status);
-  const canDownloadAgain = ["completed", "cancelled", "failed"].includes(download.status);
+  const canCancel = !TERMINAL_STATUSES.has(download.status);
+  const canDelete = TERMINAL_STATUSES.has(download.status);
+  const canDownloadAgain = TERMINAL_STATUSES.has(download.status);
   const isRunning = download.status === "downloading";
   const isComplete = download.status === "completed";
 
