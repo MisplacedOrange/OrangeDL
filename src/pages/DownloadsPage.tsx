@@ -329,39 +329,47 @@ export function DownloadsPage({
     })
     .join(" ");
 
-  const aggregateProgress = useMemo(() => {
+  const queueMetrics = useMemo(() => {
     let downloadedBytes = 0;
     let totalBytes = 0;
     let unknownSizeCount = 0;
+    let active = 0;
+    let completed = 0;
+    let failed = 0;
+    const sourceCounts = new Map<string, number>();
+
     for (const download of downloads) {
-      if (!ACTIVE_STATUSES.has(download.status)) continue;
-      if (download.totalBytes && download.totalBytes > 0) {
-        totalBytes += download.totalBytes;
-        downloadedBytes += Math.min(download.downloadedBytes, download.totalBytes);
-      } else {
-        unknownSizeCount += 1;
+      const activeStatus = ["queued", "downloading", "paused"].includes(download.status);
+      if (activeStatus) {
+        active += 1;
+        if (download.totalBytes && download.totalBytes > 0) {
+          totalBytes += download.totalBytes;
+          downloadedBytes += Math.min(download.downloadedBytes, download.totalBytes);
+        } else {
+          unknownSizeCount += 1;
+        }
       }
+      if (download.status === "completed") completed += 1;
+      if (download.status === "failed") failed += 1;
+
+      const name = downloadSourceName(download);
+      sourceCounts.set(name, (sourceCounts.get(name) ?? 0) + 1);
     }
+
     return {
-      downloadedBytes,
-      totalBytes,
-      unknownSizeCount,
-      percent: totalBytes > 0 ? Math.round((downloadedBytes / totalBytes) * 100) : null,
+      aggregateProgress: {
+        downloadedBytes,
+        totalBytes,
+        unknownSizeCount,
+        percent: totalBytes > 0 ? Math.round((downloadedBytes / totalBytes) * 100) : null,
+      },
+      sourceOptions: [...sourceCounts]
+        .map(([name, count]) => ({ name, count }))
+        .sort((a, b) => filenameCollator.compare(a.name, b.name)),
+      filterCounts: { all: downloads.length, active, completed, failed },
     };
   }, [downloads]);
-
-  const existingDownloadUrls = useMemo(() => downloads.map((download) => download.url), [downloads]);
-
-  const sourceOptions = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const download of downloads) {
-      const name = downloadSourceName(download);
-      counts.set(name, (counts.get(name) ?? 0) + 1);
-    }
-    return [...counts]
-      .map(([name, count]) => ({ name, count }))
-      .sort((a, b) => filenameCollator.compare(a.name, b.name));
-  }, [downloads]);
+  const { aggregateProgress, sourceOptions, filterCounts } = queueMetrics;
   const activeSource =
     source === "all" || sourceOptions.some((option) => option.name === source)
       ? source
@@ -432,18 +440,6 @@ export function DownloadsPage({
     overscan: 8,
     scrollMargin: 31,
   });
-
-  const filterCounts = useMemo(() => {
-    let active = 0;
-    let completed = 0;
-    let failed = 0;
-    for (const download of downloads) {
-      if (ACTIVE_STATUSES.has(download.status)) active += 1;
-      if (download.status === "completed") completed += 1;
-      if (download.status === "failed") failed += 1;
-    }
-    return { all: downloads.length, active, completed, failed };
-  }, [downloads]);
 
   // --- Effects ---------------------------------------------------------------
 
