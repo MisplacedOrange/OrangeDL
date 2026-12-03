@@ -2199,17 +2199,14 @@ fn trim_version_prefix(value: &str) -> String {
 }
 
 fn version_is_newer(latest: &str, current: &str) -> bool {
-    let latest_parts = version_parts(latest);
-    let current_parts = version_parts(current);
-    latest_parts > current_parts
+    version_parts(latest).cmp(version_parts(current)).is_gt()
 }
 
-fn version_parts(value: &str) -> Vec<u32> {
+fn version_parts(value: &str) -> impl Iterator<Item = u32> + '_ {
     value
         .split(|character: char| !character.is_ascii_digit())
         .filter(|part| !part.is_empty())
         .map(|part| part.parse::<u32>().unwrap_or(0))
-        .collect()
 }
 
 async fn remove_partial_files(temp_path: &Path) {
