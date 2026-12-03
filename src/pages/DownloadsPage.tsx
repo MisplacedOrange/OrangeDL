@@ -135,6 +135,19 @@ function sourceName(url: string): string {
   }
 }
 
+const searchTextCache = new WeakMap<Download, { fileName: string; url: string }>();
+
+function searchText(download: Download): { fileName: string; url: string } {
+  const cached = searchTextCache.get(download);
+  if (cached) return cached;
+  const value = {
+    fileName: download.fileName.toLowerCase(),
+    url: download.url.toLowerCase(),
+  };
+  searchTextCache.set(download, value);
+  return value;
+}
+
 function downloadSourceName(download: Download): string {
   const cached = sourceNameCache.get(download);
   if (cached !== undefined) return cached;
@@ -331,8 +344,8 @@ export function DownloadsPage({
     const matches = downloads.filter((download) => {
       const matchesSearch =
         !needle ||
-        download.fileName.toLowerCase().includes(needle) ||
-        download.url.toLowerCase().includes(needle);
+        searchText(download).fileName.includes(needle) ||
+        searchText(download).url.includes(needle);
       const matchesFilter =
         filter === "all" ||
         (filter === "active" && ["queued", "downloading", "paused"].includes(download.status)) ||
