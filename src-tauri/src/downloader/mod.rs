@@ -2458,9 +2458,12 @@ fn sanitize_file_name(input: &str, id: &str) -> String {
         })
         .collect();
 
-    let mut name = cleaned
-        .trim_matches(|character| character == '.' || character == ' ')
-        .to_owned();
+    let trimmed = cleaned.trim_matches(|character| character == '.' || character == ' ');
+    let mut name = if trimmed.len() == cleaned.len() {
+        cleaned
+    } else {
+        trimmed.to_owned()
+    };
 
     if name.is_empty() {
         name = format!("download-{}.bin", &id[..8]);
