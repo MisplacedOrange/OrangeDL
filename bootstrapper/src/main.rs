@@ -624,9 +624,10 @@ fn download_segmented(
     let first_error = Arc::new(Mutex::new(None::<String>));
     let mut handles = Vec::with_capacity(worker_count);
 
+    let shared_url: Arc<str> = Arc::from(url);
     for _ in 0..worker_count {
         let client = client.clone();
-        let url = url.to_owned();
+        let url = Arc::clone(&shared_url);
         let chunks = Arc::clone(&chunks);
         let file = Arc::clone(&file);
         let next_chunk = Arc::clone(&next_chunk);
