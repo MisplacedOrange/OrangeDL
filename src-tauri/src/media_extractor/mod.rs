@@ -82,9 +82,8 @@ pub fn find_ytdlp(app: &AppHandle) -> Option<PathBuf> {
 
 fn find_in_path(name: &str) -> Option<PathBuf> {
     let path_var = std::env::var_os("PATH")?;
-    let sep = if cfg!(windows) { ';' } else { ':' };
-    for dir in path_var.to_string_lossy().split(sep) {
-        let candidate = PathBuf::from(dir).join(name);
+    for dir in std::env::split_paths(&path_var) {
+        let candidate = dir.join(name);
         if candidate.exists() {
             return Some(candidate);
         }
