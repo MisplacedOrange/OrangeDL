@@ -5,7 +5,7 @@ use crate::database;
 use crate::downloader::DownloadManager;
 use crate::models::ExecutorSummary;
 use sqlx::SqlitePool;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::AppHandle;
 use tokio::sync::Notify;
@@ -15,6 +15,7 @@ pub struct DownloadExecutor {
     pool: SqlitePool,
     manager: Arc<DownloadManager>,
     notify: Arc<Notify>,
+    last_tooltip: Mutex<Option<String>>,
 }
 
 impl DownloadExecutor {
@@ -29,6 +30,7 @@ impl DownloadExecutor {
             pool,
             manager,
             notify,
+            last_tooltip: Mutex::new(None),
         }
     }
 
@@ -80,8 +82,19 @@ impl DownloadExecutor {
             Ok(summary) => {
                 let busy = summary.active > 0 || summary.queued > 0;
                 let tooltip = build_tray_tooltip(&summary);
-                if let Some(tray) = self.app.tray_by_id("main") {
-                    let _ = tray.set_tooltip(Some(tooltip.as_str()));
+                let changed = {
+                    let mut last_tooltip = self.last_tooltip.lock().unwrap();
+                    if last_tooltip.as_deref() == Some(tooltip.as_str()) {
+                        false
+                    } else {
+                        *last_tooltip = Some(tooltip.clone());
+                        true
+                    }
+                };
+                if changed {
+                    if let Some(tray) = self.app.tray_by_id("main") {
+                        let _ = tray.set_tooltip(Some(tooltip.as_str()));
+                    }
                 }
                 busy
             }
