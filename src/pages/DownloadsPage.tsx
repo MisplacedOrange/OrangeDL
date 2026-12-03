@@ -21,6 +21,7 @@ import { formatBytes, formatSpeed } from "../lib/format";
 const filenameCollator = new Intl.Collator(undefined, { sensitivity: "base" });
 const createdAtMillisCache = new Map<string, number>();
 const sourceNameCache = new WeakMap<Download, string>();
+const searchTextCache = new WeakMap<Download, { fileName: string; url: string }>();
 
 function createdAtMillis(download: Download): number {
   const cached = createdAtMillisCache.get(download.id);
@@ -142,6 +143,18 @@ function downloadSourceName(download: Download): string {
   const name = sourceName(download.url);
   sourceNameCache.set(download, name);
   return name;
+}
+
+function downloadSearchText(download: Download): { fileName: string; url: string } {
+  const cached = searchTextCache.get(download);
+  if (cached !== undefined) return cached;
+
+  const value = {
+    fileName: download.fileName.toLowerCase(),
+    url: download.url.toLowerCase(),
+  };
+  searchTextCache.set(download, value);
+  return value;
 }
 
 function extractUrls(text: string): string[] {
@@ -329,10 +342,11 @@ export function DownloadsPage({
     pruneCreatedAtMillisCache(downloads);
     const needle = deferredSearch.trim().toLowerCase();
     const matches = downloads.filter((download) => {
+      const searchText = needle ? downloadSearchText(download) : null;
       const matchesSearch =
         !needle ||
-        download.fileName.toLowerCase().includes(needle) ||
-        download.url.toLowerCase().includes(needle);
+        searchText!.fileName.includes(needle) ||
+        searchText!.url.includes(needle);
       const matchesFilter =
         filter === "all" ||
         (filter === "active" && ["queued", "downloading", "paused"].includes(download.status)) ||
