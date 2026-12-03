@@ -570,6 +570,19 @@ impl DownloadManager {
         Ok(ids)
     }
 
+    pub async fn prioritize_download(&self, id: &str) -> Result<Download> {
+        if self.tasks.read().unwrap().contains_key(id) {
+            return Err(DownloadError::AlreadyRunning);
+        }
+
+        let updated = database::prioritize_download(&self.pool, id)
+            .await?
+            .ok_or(DownloadError::NotFound)?;
+        publish_full(&self.progress_tx, updated.clone()).await;
+        self.notify.notify_one();
+        Ok(updated)
+    }
+
     pub async fn resume_all_downloads(&self) -> Result<Vec<String>> {
         let ids = database::set_all_paused_to_queued(&self.pool).await?;
 

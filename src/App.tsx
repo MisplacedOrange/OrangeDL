@@ -26,6 +26,7 @@ export default function App() {
     startVideoDownload,
     pauseDownload,
     resumeDownload,
+    prioritizeDownload,
     cancelDownload,
     deleteDownload,
     pauseDownloads,
@@ -81,6 +82,10 @@ export default function App() {
   const handleResumeDownload = useCallback(
     (id: string) => void runCommand(() => resumeDownload(id)),
     [resumeDownload, runCommand],
+  );
+  const handlePrioritizeDownload = useCallback(
+    (id: string) => void runCommand(() => prioritizeDownload(id)),
+    [prioritizeDownload, runCommand],
   );
   const handleCancelDownload = useCallback(
     (id: string) => void runCommand(() => cancelDownload(id)),
@@ -200,6 +205,7 @@ export default function App() {
               onStartVideoDownload={startVideoDownload}
               onPauseDownload={handlePauseDownload}
               onResumeDownload={handleResumeDownload}
+              onPrioritizeDownload={handlePrioritizeDownload}
               onCancelDownload={handleCancelDownload}
               onDeleteDownload={handleDeleteDownload}
               onPauseDownloads={pauseDownloads}

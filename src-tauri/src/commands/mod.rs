@@ -31,6 +31,18 @@ pub async fn pause_download(state: State<'_, AppState>, id: String) -> Result<Do
 }
 
 #[tauri::command]
+pub async fn prioritize_download(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<Download, String> {
+    state
+        .manager
+        .prioritize_download(&id)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 pub async fn resume_download(state: State<'_, AppState>, id: String) -> Result<Download, String> {
     state
         .manager

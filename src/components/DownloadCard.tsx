@@ -17,6 +17,7 @@ interface DownloadCardProps {
   onDownloadAgain?: (url: string) => void;
   onPause: (id: string) => void;
   onResume: (id: string) => void;
+  onPrioritize?: (id: string) => void;
   onCancel: (id: string) => void;
   onDelete: (id: string) => void;
   onUpdateOptions?: (request: UpdateDownloadOptionsRequest) => Promise<void>;
@@ -38,6 +39,7 @@ export const DownloadCard = memo(function DownloadCard({
   onDownloadAgain,
   onPause,
   onResume,
+  onPrioritize,
   onCancel,
   onDelete,
   onUpdateOptions,
@@ -254,6 +256,11 @@ export const DownloadCard = memo(function DownloadCard({
           {canResume ? (
             <button type="button" className="row-action primary" onClick={() => onResume(download.id)} aria-label={`${download.status === "failed" ? "Retry" : "Resume"} ${download.fileName}`}>
               {download.status === "failed" ? "Retry" : "Resume"}
+            </button>
+          ) : null}
+          {download.status === "queued" && onPrioritize ? (
+            <button type="button" className="row-action" onClick={() => onPrioritize(download.id)} aria-label={`Move ${download.fileName} to front of queue`}>
+              Start next
             </button>
           ) : null}
           {canCancel ? (

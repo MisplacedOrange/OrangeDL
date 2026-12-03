@@ -52,6 +52,7 @@ interface DownloadsPageProps {
   onStartVideoDownload: (request: StartVideoDownloadRequest) => Promise<void>;
   onPauseDownload: (id: string) => void;
   onResumeDownload: (id: string) => void;
+  onPrioritizeDownload: (id: string) => void;
   onCancelDownload: (id: string) => void;
   onDeleteDownload: (id: string) => void;
   onPauseDownloads: (ids: string[]) => Promise<void>;
@@ -237,6 +238,7 @@ export function DownloadsPage({
   onStartVideoDownload,
   onPauseDownload,
   onResumeDownload,
+  onPrioritizeDownload,
   onCancelDownload,
   onDeleteDownload,
   onPauseDownloads,
@@ -600,6 +602,7 @@ export function DownloadsPage({
         onDownloadAgain={openWithUrl}
         onPause={onPauseDownload}
         onResume={onResumeDownload}
+        onPrioritize={onPrioritizeDownload}
         onCancel={onCancelDownload}
         onDelete={onDeleteDownload}
         onUpdateOptions={onUpdateDownloadOptions}

@@ -31,6 +31,9 @@ export const orangeApi = {
   resumeDownload(id: string) {
     return invoke<Download>("resume_download", { id });
   },
+  prioritizeDownload(id: string) {
+    return invoke<Download>("prioritize_download", { id });
+  },
   cancelDownload(id: string) {
     return invoke<Download>("cancel_download", { id });
   },
