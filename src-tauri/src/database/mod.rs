@@ -1110,8 +1110,8 @@ pub async fn cleanup_history(
         removed.extend(ids);
     }
 
-    removed.sort();
-    removed.dedup();
+    // The retention delete removes rows before the row-count delete runs, so
+    // the second query cannot return ids already present in `removed`.
     Ok(removed)
 }
 
