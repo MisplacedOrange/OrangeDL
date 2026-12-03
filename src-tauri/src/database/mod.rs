@@ -758,7 +758,7 @@ pub async fn set_download_checksum(
     pool: &SqlitePool,
     id: &str,
     checksum_sha256: Option<&str>,
-) -> Result<Option<Download>> {
+) -> Result<()> {
     sqlx::query("UPDATE downloads SET checksum_sha256 = ?, updated_at = ? WHERE id = ?")
         .bind(checksum_sha256)
         .bind(now())
@@ -766,7 +766,7 @@ pub async fn set_download_checksum(
         .execute(pool)
         .await?;
 
-    get_download(pool, id).await
+    Ok(())
 }
 
 pub async fn cleanup_history(
