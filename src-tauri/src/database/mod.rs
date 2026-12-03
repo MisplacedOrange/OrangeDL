@@ -211,7 +211,7 @@ pub async fn list_downloads(pool: &SqlitePool) -> Result<Vec<Download>> {
     let rows = sqlx::query(
         r#"
         SELECT id, url, file_name, destination, temp_path, total_bytes, downloaded_bytes,
-               status, speed_bps, error, created_at, updated_at, speed_limit_bps,
+               status, speed_bps, error, created_at, updated_at, queued_at, speed_limit_bps,
                COALESCE(retry_count, 0) as retry_count,
                COALESCE(max_retries, 3) as max_retries,
                checksum_sha256
@@ -230,7 +230,7 @@ pub async fn get_download(pool: &SqlitePool, id: &str) -> Result<Option<Download
     let row = sqlx::query(
         r#"
         SELECT id, url, file_name, destination, temp_path, total_bytes, downloaded_bytes,
-               status, speed_bps, error, created_at, updated_at, speed_limit_bps,
+               status, speed_bps, error, created_at, updated_at, queued_at, speed_limit_bps,
                COALESCE(retry_count, 0) as retry_count,
                COALESCE(max_retries, 3) as max_retries,
                checksum_sha256
@@ -250,7 +250,7 @@ pub async fn get_next_queued(pool: &SqlitePool, limit: u32) -> Result<Vec<Downlo
     let rows = sqlx::query(
         r#"
         SELECT id, url, file_name, destination, temp_path, total_bytes, downloaded_bytes,
-               status, speed_bps, error, created_at, updated_at, speed_limit_bps,
+               status, speed_bps, error, created_at, updated_at, queued_at, speed_limit_bps,
                COALESCE(retry_count, 0) as retry_count,
                COALESCE(max_retries, 3) as max_retries,
                checksum_sha256
@@ -388,6 +388,7 @@ pub async fn set_status(
             speed_bps = CASE WHEN ? IN ('paused', 'completed', 'failed', 'cancelled') THEN 0 ELSE speed_bps END,
             error = ?,
             completed_at = COALESCE(?, completed_at),
+            queued_at = CASE WHEN ? = 'queued' THEN ? ELSE queued_at END,
             updated_at = ?
         WHERE id = ?
         "#,
@@ -396,6 +397,8 @@ pub async fn set_status(
     .bind(status.as_str())
     .bind(error)
     .bind(completed_at)
+    .bind(status.as_str())
+    .bind(now())
     .bind(now())
     .bind(id)
     .execute(pool)
@@ -920,6 +923,7 @@ fn download_from_row(row: SqliteRow) -> std::result::Result<Download, sqlx::Erro
         speed_limit_bps: row.try_get("speed_limit_bps")?,
         retry_count: row.try_get("retry_count")?,
         max_retries: row.try_get("max_retries")?,
+        queued_at: row.try_get("queued_at")?,
         checksum_sha256: row.try_get("checksum_sha256")?,
     }))
 }

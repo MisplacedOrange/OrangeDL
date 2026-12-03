@@ -9,6 +9,7 @@ import { formatBytes, formatEta, formatSpeed, progressValue, statusLabel } from 
 interface DownloadCardProps {
   download: Download;
   pinned?: boolean;
+  queuePosition?: number;
   expanded?: boolean;
   onTogglePinned?: (id: string) => void;
   onToggleExpanded?: (id: string) => void;
@@ -28,6 +29,7 @@ interface DownloadCardProps {
 export const DownloadCard = memo(function DownloadCard({
   download,
   pinned = false,
+  queuePosition,
   expanded: controlledExpanded,
   onTogglePinned,
   onToggleExpanded,
@@ -209,7 +211,7 @@ export const DownloadCard = memo(function DownloadCard({
                 <span style={{ width: `${progress}%` }} />
               </div>
               <div className="download-status-copy">
-                <span>{statusLabel(download.status)}</span>
+                <span>{statusLabel(download.status)}{download.status === "queued" && queuePosition ? ` · #${queuePosition}` : ""}</span>
                 <span className="tabular">{Math.round(progress)}%</span>
               </div>
             </>

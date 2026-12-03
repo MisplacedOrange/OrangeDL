@@ -351,6 +351,13 @@ export function DownloadsPage({
     });
   }, [activeSource, downloads, filter, deferredSearch, pinnedIds, sort]);
 
+  const queuePositions = useMemo(() => {
+    const queued = downloads
+      .filter((download) => download.status === "queued")
+      .sort((a, b) => Date.parse(a.queuedAt ?? a.createdAt) - Date.parse(b.queuedAt ?? b.createdAt));
+    return new Map(queued.map((download, index) => [download.id, index + 1]));
+  }, [downloads]);
+
   const useVirtualRows = visibleDownloads.length >= 50;
   const rowGap = compact ? 2 : 8;
   const rowVirtualizer = useVirtualizer({
@@ -530,6 +537,7 @@ export function DownloadsPage({
         key={download.id}
         download={download}
         pinned={pinnedIds.has(download.id)}
+        queuePosition={queuePositions.get(download.id)}
         expanded={expandedIds.has(download.id)}
         onTogglePinned={togglePinned}
         onToggleExpanded={toggleExpanded}
