@@ -1524,6 +1524,7 @@ impl DownloadManager {
 
             let mut last_emit = Instant::now();
             let mut last_emit_bytes = transfer_progress.load(Ordering::Relaxed);
+            let mut smoothed_speed_bps = 0.0;
             let mut last_limit_refresh = Instant::now();
             let mut progress_error = None;
             let mut suppress_zero_progress = false;
@@ -1551,7 +1552,14 @@ impl DownloadManager {
                         let bytes_delta = current_bytes.saturating_sub(last_emit_bytes);
                         let should_emit = bytes_delta > 0 || !suppress_zero_progress;
                         if should_emit {
-                            let speed_bps = bytes_delta as f64 / elapsed.as_secs_f64().max(0.001);
+                            let instantaneous_speed_bps =
+                                bytes_delta as f64 / elapsed.as_secs_f64().max(0.001);
+                            smoothed_speed_bps = if smoothed_speed_bps == 0.0 {
+                                instantaneous_speed_bps
+                            } else {
+                                (smoothed_speed_bps * 0.65) + (instantaneous_speed_bps * 0.35)
+                            };
+                            let speed_bps = smoothed_speed_bps;
                             if let Err(error) = publish_progress(
                                 pool,
                                 id,
@@ -1615,6 +1623,7 @@ impl DownloadManager {
         let mut stream = response.bytes_stream();
         let mut last_emit = Instant::now();
         let mut last_emit_bytes = downloaded_bytes;
+        let mut smoothed_speed_bps = 0.0;
         let session_started = Instant::now();
         let session_start_bytes = downloaded_bytes;
         let mut effective_limit_bps = effective_speed_limit(pool, download.speed_limit_bps).await?;
@@ -1678,7 +1687,14 @@ impl DownloadManager {
                 let bytes_delta = downloaded_bytes.saturating_sub(last_emit_bytes);
                 let should_emit = bytes_delta > 0 || !suppress_zero_progress;
                 if should_emit {
-                    let speed_bps = bytes_delta as f64 / elapsed.as_secs_f64().max(0.001);
+                    let instantaneous_speed_bps =
+                        bytes_delta as f64 / elapsed.as_secs_f64().max(0.001);
+                    smoothed_speed_bps = if smoothed_speed_bps == 0.0 {
+                        instantaneous_speed_bps
+                    } else {
+                        (smoothed_speed_bps * 0.65) + (instantaneous_speed_bps * 0.35)
+                    };
+                    let speed_bps = smoothed_speed_bps;
                     publish_progress(
                         pool,
                         id,
