@@ -16,7 +16,7 @@ use tokio_util::sync::CancellationToken;
 use url::Url;
 
 pub(super) const SEGMENTED_MIN_SIZE: u64 = 1024 * 1024;
-pub(super) const WRITE_BUFFER_SIZE: usize = 32 * 1024;
+pub(super) const WRITE_BUFFER_SIZE: usize = 128 * 1024;
 
 const SEGMENT_CONNECTIONS: usize = 32;
 const MIN_CHUNK_SIZE: u64 = 256 * 1024;
