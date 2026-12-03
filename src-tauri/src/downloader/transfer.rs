@@ -22,6 +22,7 @@ const MIN_CHUNK_SIZE: u64 = 256 * 1024;
 const MAX_CHUNK_SIZE: u64 = 8 * 1024 * 1024;
 const TARGET_CHUNK_COUNT: u64 = 128;
 const STATE_PERSIST_INTERVAL: usize = 4;
+const THROTTLE_BATCH_SIZE: u64 = 64 * 1024;
 const STATE_MAGIC: &[u8; 8] = b"ODLSEG01";
 const STATE_HEADER_LEN: usize = 8 + 8 + 8 + 4;
 
@@ -454,6 +455,7 @@ async fn download_chunk(
 
     let mut stream = response.bytes_stream();
     let mut written = 0_u64;
+    let mut pending_throttle = 0_u64;
 
     loop {
         let chunk = tokio::select! {
@@ -490,9 +492,20 @@ async fn download_chunk(
         shared
             .progress
             .fetch_add(chunk.len() as u64, Ordering::Relaxed);
+        pending_throttle += chunk.len() as u64;
+        if pending_throttle >= THROTTLE_BATCH_SIZE {
+            shared
+                .limiter
+                .throttle(pending_throttle, &shared.worker_token)
+                .await;
+            pending_throttle = 0;
+        }
+    }
+
+    if pending_throttle > 0 {
         shared
             .limiter
-            .throttle(chunk.len() as u64, &shared.worker_token)
+            .throttle(pending_throttle, &shared.worker_token)
             .await;
     }
 
