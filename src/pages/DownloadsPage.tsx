@@ -21,6 +21,7 @@ import { formatBytes, formatSpeed } from "../lib/format";
 const filenameCollator = new Intl.Collator(undefined, { sensitivity: "base" });
 const createdAtMillisCache = new Map<string, number>();
 const sourceNameCache = new WeakMap<Download, string>();
+const ACTIVE_STATUSES = new Set<Download["status"]>(["queued", "downloading", "paused"]);
 
 function createdAtMillis(download: Download): number {
   const cached = createdAtMillisCache.get(download.id);
@@ -339,15 +340,12 @@ export function DownloadsPage({
     const sourceCounts = new Map<string, number>();
 
     for (const download of downloads) {
-      const activeStatus = ["queued", "downloading", "paused"].includes(download.status);
-      if (activeStatus) {
-        active += 1;
-        if (download.totalBytes && download.totalBytes > 0) {
-          totalBytes += download.totalBytes;
-          downloadedBytes += Math.min(download.downloadedBytes, download.totalBytes);
-        } else {
-          unknownSizeCount += 1;
-        }
+      if (!ACTIVE_STATUSES.has(download.status)) continue;
+      if (download.totalBytes && download.totalBytes > 0) {
+        totalBytes += download.totalBytes;
+        downloadedBytes += Math.min(download.downloadedBytes, download.totalBytes);
+      } else {
+        unknownSizeCount += 1;
       }
       if (download.status === "completed") completed += 1;
       if (download.status === "failed") failed += 1;
@@ -440,6 +438,18 @@ export function DownloadsPage({
     overscan: 8,
     scrollMargin: 31,
   });
+
+  const filterCounts = useMemo(() => {
+    let active = 0;
+    let completed = 0;
+    let failed = 0;
+    for (const download of downloads) {
+      if (ACTIVE_STATUSES.has(download.status)) active += 1;
+      if (download.status === "completed") completed += 1;
+      if (download.status === "failed") failed += 1;
+    }
+    return { all: downloads.length, active, completed, failed };
+  }, [downloads]);
 
   // --- Effects ---------------------------------------------------------------
 
