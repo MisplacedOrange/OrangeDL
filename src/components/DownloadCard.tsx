@@ -59,6 +59,9 @@ export const DownloadCard = memo(function DownloadCard({
   const [renaming, setRenaming] = useState(false);
 
   const progress = progressValue(download);
+  const progressPercent = Math.round(progress);
+  const statusText = statusLabel(download.status);
+  const totalBytesLabel = download.totalBytes ? formatBytes(download.totalBytes) : null;
   const canPause = download.status === "downloading" || download.status === "queued";
   const canResume = download.status === "paused" || download.status === "failed";
   const canCancel = !["completed", "cancelled", "failed"].includes(download.status);
@@ -160,7 +163,7 @@ export const DownloadCard = memo(function DownloadCard({
           }
         }}
         aria-expanded={expanded}
-        aria-label={`${download.fileName}, ${statusLabel(download.status)}, ${Math.round(progress)} percent`}
+        aria-label={`${download.fileName}, ${statusText}, ${progressPercent} percent`}
       >
         <div className="download-name-cell">
           <span className={clsx("file-kind", isComplete && "is-complete")} />
@@ -190,7 +193,7 @@ export const DownloadCard = memo(function DownloadCard({
         </div>
 
         <div className="cell-strong tabular">
-          {download.totalBytes ? formatBytes(download.totalBytes) : "Unknown"}
+          {totalBytesLabel ?? "Unknown"}
         </div>
 
         <div className="download-status-cell">
@@ -201,7 +204,7 @@ export const DownloadCard = memo(function DownloadCard({
               <div
                 className="row-progress"
                 role="progressbar"
-                aria-valuenow={Math.round(progress)}
+                aria-valuenow={progressPercent}
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-label={`${download.fileName} progress`}
@@ -209,8 +212,8 @@ export const DownloadCard = memo(function DownloadCard({
                 <span style={{ width: `${progress}%` }} />
               </div>
               <div className="download-status-copy">
-                <span>{statusLabel(download.status)}</span>
-                <span className="tabular">{Math.round(progress)}%</span>
+                <span>{statusText}</span>
+                <span className="tabular">{progressPercent}%</span>
               </div>
             </>
           )}
@@ -279,7 +282,7 @@ export const DownloadCard = memo(function DownloadCard({
             {download.totalBytes && download.downloadedBytes > 0 && (
               <div>
                 <dt>Downloaded</dt>
-                <dd>{formatBytes(download.downloadedBytes)} / {formatBytes(download.totalBytes)}</dd>
+                <dd>{formatBytes(download.downloadedBytes)} / {totalBytesLabel}</dd>
               </div>
             )}
             {!download.totalBytes && (
