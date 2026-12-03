@@ -435,24 +435,12 @@ export function DownloadsPage({
     };
   }, []);
 
-  // Pause only transfers that were active when connectivity dropped; restoring
-  // those ids avoids resuming downloads the user intentionally paused.
   useEffect(() => {
-    if (!online) {
-      if (autoPausedRef.current.length === 0) {
-        const ids = downloads
-          .filter((download) => ["queued", "downloading"].includes(download.status))
-          .map((download) => download.id);
-        autoPausedRef.current = ids;
-        ids.forEach((id) => onPauseDownload(id));
-      }
-      return;
-    }
-
-    const ids = autoPausedRef.current;
-    autoPausedRef.current = [];
-    ids.forEach((id) => onResumeDownload(id));
-  }, [downloads, online, onPauseDownload, onResumeDownload]);
+    document.title = summary.active > 0 ? `(${summary.active}) OrangeDL` : "OrangeDL";
+    return () => {
+      document.title = "OrangeDL";
+    };
+  }, [summary.active]);
 
   // Close the More menu on outside click or Escape
   useEffect(() => {
