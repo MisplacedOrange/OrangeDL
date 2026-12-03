@@ -126,14 +126,18 @@ export const AddDownloadModal = memo(function AddDownloadModal({
 
   // Auto-detect clipboard URL when modal opens
   useEffect(() => {
-    if (open && !initialUrl) {
-      navigator.clipboard.readText().catch(() => "").then((text) => {
-        const trimmed = text.trim();
-        if (/^https?:\/\//i.test(trimmed)) {
-          setUrlText(trimmed);
-        }
-      });
-    }
+    if (!open || initialUrl) return;
+    let cancelled = false;
+    navigator.clipboard.readText().catch(() => "").then((text) => {
+      if (cancelled) return;
+      const trimmed = text.trim();
+      if (/^https?:\/\//i.test(trimmed)) {
+        setUrlText(trimmed);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [open, initialUrl]);
 
   useEffect(() => {
