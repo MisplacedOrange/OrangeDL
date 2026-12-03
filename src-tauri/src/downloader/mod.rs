@@ -91,6 +91,28 @@ pub enum DownloadError {
     Config(String),
 }
 
+impl DownloadError {
+    fn is_retryable(&self) -> bool {
+        match self {
+            Self::HttpStatus(status) => matches!(*status, 408 | 425 | 429) || *status >= 500,
+            Self::Request(error) => {
+                error.is_timeout() || error.is_connect() || error.is_body() || error.is_decode()
+            }
+            Self::Io(_) => true,
+            Self::NotFound
+            | Self::AlreadyRunning
+            | Self::InvalidState(_)
+            | Self::UnsupportedScheme
+            | Self::MissingHost
+            | Self::CredentialsInUrl
+            | Self::BlockedTarget
+            | Self::InvalidUrl(_)
+            | Self::Database(_)
+            | Self::Config(_) => false,
+        }
+    }
+}
+
 fn classify_request_error(e: &reqwest::Error) -> String {
     if e.is_timeout() {
         return "Connection timed out".to_owned();
@@ -1125,7 +1147,7 @@ impl DownloadManager {
 
                     attempt += 1;
 
-                    if attempt <= MAX_RETRIES {
+                    if error.is_retryable() && attempt <= MAX_RETRIES {
                         let delay = exponential_backoff_delay(attempt);
                         let message = format!(
                             "Retry {attempt}/{MAX_RETRIES} in {}s: {error}",
