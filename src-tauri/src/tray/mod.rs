@@ -13,6 +13,7 @@ pub fn create_tray(app: &AppHandle) -> tauri::Result<()> {
     let sep2 = PredefinedMenuItem::separator(app)?;
     let pause_all = MenuItem::with_id(app, "pause_all", "Pause all", true, None::<&str>)?;
     let resume_all = MenuItem::with_id(app, "resume_all", "Resume all", true, None::<&str>)?;
+    let retry_failed = MenuItem::with_id(app, "retry_failed", "Retry failed", true, None::<&str>)?;
     let sep3 = PredefinedMenuItem::separator(app)?;
     let quit = MenuItem::with_id(app, "quit", "Quit OrangeDL", true, None::<&str>)?;
 
@@ -25,6 +26,7 @@ pub fn create_tray(app: &AppHandle) -> tauri::Result<()> {
             &sep2,
             &pause_all,
             &resume_all,
+            &retry_failed,
             &sep3,
             &quit,
         ],
@@ -52,6 +54,13 @@ pub fn create_tray(app: &AppHandle) -> tauri::Result<()> {
                 tauri::async_runtime::spawn(async move {
                     let state = app_clone.state::<AppState>();
                     let _ = state.manager.resume_all_downloads().await;
+                });
+            }
+            "retry_failed" => {
+                let app_clone = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    let state = app_clone.state::<AppState>();
+                    let _ = state.manager.retry_failed_downloads().await;
                 });
             }
             "quit" => {
