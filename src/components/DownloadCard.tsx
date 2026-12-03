@@ -151,6 +151,9 @@ export const DownloadCard = memo(function DownloadCard({
           if (onToggleExpanded) onToggleExpanded(download.id);
           else setInternalExpanded((v) => !v);
         }}
+        onDoubleClick={() => {
+          if (isComplete && onOpenFile) onOpenFile(download.id);
+        }}
         onKeyDown={(event) => {
           if (event.target !== event.currentTarget) return;
           if (event.key === "Enter" || event.key === " ") {
