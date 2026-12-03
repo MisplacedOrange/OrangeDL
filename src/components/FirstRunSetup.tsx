@@ -19,7 +19,7 @@ export const FirstRunSetup = memo(function FirstRunSetup({ settings, onSave }: F
   useEffect(() => {
     setDirectory(settings.defaultDownloadDirectory);
     setCloseToTray(settings.closeToTray ?? true);
-  }, [settings]);
+  }, [settings.defaultDownloadDirectory, settings.closeToTray]);
 
   const handlePickDirectory = useCallback(async () => {
     try {
