@@ -209,6 +209,42 @@ impl SharedRateLimiter {
     }
 }
 
+struct ProgressBatch {
+    progress: Arc<AtomicU64>,
+    pending: u64,
+}
+
+impl ProgressBatch {
+    const FLUSH_SIZE: u64 = 64 * 1024;
+
+    fn new(progress: Arc<AtomicU64>) -> Self {
+        Self {
+            progress,
+            pending: 0,
+        }
+    }
+
+    fn add(&mut self, bytes: u64) {
+        self.pending += bytes;
+        if self.pending >= Self::FLUSH_SIZE {
+            self.flush();
+        }
+    }
+
+    fn flush(&mut self) {
+        if self.pending > 0 {
+            self.progress.fetch_add(self.pending, Ordering::Relaxed);
+            self.pending = 0;
+        }
+    }
+}
+
+impl Drop for ProgressBatch {
+    fn drop(&mut self) {
+        self.flush();
+    }
+}
+
 struct WorkerShared {
     client: Client,
     url: Url,
