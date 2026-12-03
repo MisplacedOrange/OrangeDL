@@ -396,6 +396,11 @@ impl DownloadManager {
             settings.auto_open_folder_on_completion,
         )
         .await?;
+        database::set_categorize_downloads_by_type(
+            &self.pool,
+            settings.categorize_downloads_by_type,
+        )
+        .await?;
         database::set_history_retention_days(&self.pool, settings.history_retention_days).await?;
         database::set_history_max_rows(&self.pool, settings.history_max_rows).await?;
         database::set_first_run_completed(&self.pool, settings.first_run_completed).await?;
@@ -423,6 +428,19 @@ impl DownloadManager {
             .map(ToOwned::to_owned)
             .unwrap_or_else(|| guess_file_name(&parsed_url, &id));
         let file_name = sanitize_file_name(&guessed_name, &id);
+        let directory = if settings.categorize_downloads_by_type
+            && request
+                .directory
+                .as_deref()
+                .map(str::trim)
+                .unwrap_or_default()
+                .is_empty()
+        {
+            let categorized = directory.join(download_type_category(&file_name));
+            prepare_download_directory(Some(&categorized.to_string_lossy()), directory).await?
+        } else {
+            directory
+        };
         let destination = reserve_unique_destination(&directory, &file_name).await?;
         let temp_path = part_path_for(&destination);
 
@@ -2225,6 +2243,23 @@ fn is_windows_reserved_name(name: &str) -> bool {
             | "LPT8"
             | "LPT9"
     )
+}
+
+fn download_type_category(file_name: &str) -> &'static str {
+    let extension = Path::new(file_name)
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    match extension.as_str() {
+        "zip" | "rar" | "7z" | "tar" | "gz" | "bz2" | "xz" | "zst" => "Archives",
+        "mp4" | "mkv" | "avi" | "mov" | "webm" | "m4v" | "ts" => "Videos",
+        "mp3" | "flac" | "wav" | "ogg" | "m4a" | "aac" | "opus" => "Music",
+        "jpg" | "jpeg" | "png" | "gif" | "webp" | "avif" | "bmp" | "svg" => "Images",
+        "pdf" | "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "txt" | "md" => "Documents",
+        "exe" | "msi" | "dmg" | "pkg" | "deb" | "rpm" | "appimage" => "Programs",
+        _ => "Other",
+    }
 }
 
 async fn prepare_download_directory(requested: Option<&str>, fallback: PathBuf) -> Result<PathBuf> {

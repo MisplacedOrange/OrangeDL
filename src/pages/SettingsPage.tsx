@@ -63,6 +63,9 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
   const [autoOpenFolder, setAutoOpenFolder] = useState(
     settings.autoOpenFolderOnCompletion ?? false,
   );
+  const [categorizeDownloads, setCategorizeDownloads] = useState(
+    settings.categorizeDownloadsByType ?? false,
+  );
   const [historyRetentionDays, setHistoryRetentionDays] = useState(
     settings.historyRetentionDays ? String(settings.historyRetentionDays) : "",
   );
@@ -96,6 +99,7 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
     setNotificationSound(settings.notificationSound ?? false);
     setBackgroundUpdateNotifications(settings.backgroundUpdateNotifications ?? false);
     setAutoOpenFolder(settings.autoOpenFolderOnCompletion ?? false);
+    setCategorizeDownloads(settings.categorizeDownloadsByType ?? false);
     setHistoryRetentionDays(settings.historyRetentionDays ? String(settings.historyRetentionDays) : "");
     setHistoryMaxRows(settings.historyMaxRows ? String(settings.historyMaxRows) : "");
     setTheme(settings.theme);
@@ -119,6 +123,7 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
       notificationSound,
       backgroundUpdateNotifications,
       autoOpenFolderOnCompletion: autoOpenFolder,
+      categorizeDownloadsByType: categorizeDownloads,
       historyRetentionDays: parsePositiveInt(historyRetentionDays, "History retention days"),
       historyMaxRows: parsePositiveInt(historyMaxRows, "History max rows"),
       firstRunCompleted,
@@ -161,6 +166,8 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
           parsed.backgroundUpdateNotifications ?? settings.backgroundUpdateNotifications,
         autoOpenFolderOnCompletion:
           parsed.autoOpenFolderOnCompletion ?? settings.autoOpenFolderOnCompletion,
+        categorizeDownloadsByType:
+          parsed.categorizeDownloadsByType ?? settings.categorizeDownloadsByType,
         historyRetentionDays: parsed.historyRetentionDays ?? null,
         historyMaxRows: parsed.historyMaxRows ?? null,
         firstRunCompleted: parsed.firstRunCompleted ?? settings.firstRunCompleted,
@@ -285,6 +292,14 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
               onChange={(event) => setCloseToTray(event.target.checked)}
             />
             <span>Close to tray</span>
+          </label>
+          <label className="settings-field settings-field--checkbox">
+            <input
+              type="checkbox"
+              checked={categorizeDownloads}
+              onChange={(event) => setCategorizeDownloads(event.target.checked)}
+            />
+            <span>Sort new downloads into file-type folders</span>
           </label>
         </section>
 
