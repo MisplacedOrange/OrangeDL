@@ -38,8 +38,14 @@ interface AddDownloadModalProps {
 
 function extractUrls(text: string): string[] {
   const matches = text.match(/https?:\/\/[^\s"'<>]+/gi);
-  if (matches) return matches.map((url) => url.trim());
-  return text.split(/[\n\r]+/).map((l) => l.trim()).filter(Boolean);
+  if (matches) return matches;
+
+  const urls: string[] = [];
+  for (const line of text.split(/[\n\r]+/)) {
+    const trimmed = line.trim();
+    if (trimmed) urls.push(trimmed);
+  }
+  return urls;
 }
 
 export function AddDownloadModal({
