@@ -54,10 +54,7 @@ impl DownloadExecutor {
     }
 
     async fn tick(&self) -> bool {
-        let max_concurrent = database::get_max_concurrent_downloads(&self.pool)
-            .await
-            .unwrap_or(3) as usize;
-
+        let max_concurrent = self.manager.max_concurrent_downloads() as usize;
         let active_count = self.manager.active_count();
 
         if active_count < max_concurrent {
