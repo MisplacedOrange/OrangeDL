@@ -700,17 +700,26 @@ export function DownloadsPage({
                 </button>
                 <div className="more-menu-separator" role="separator" />
                 {hasCompleted && (
-                  <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); onClearCompleted(); }}>
+                  <button type="button" role="menuitem" onClick={() => {
+                    setMenuOpen(false);
+                    if (window.confirm("Remove all completed downloads from history? Downloaded files stay on disk.")) onClearCompleted();
+                  }}>
                     Clear completed
                   </button>
                 )}
                 {hasCancelled && (
-                  <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); onClearCancelled(); }}>
+                  <button type="button" role="menuitem" onClick={() => {
+                    setMenuOpen(false);
+                    if (window.confirm("Remove all cancelled downloads from history?")) onClearCancelled();
+                  }}>
                     Clear cancelled
                   </button>
                 )}
                 {hasFailed && (
-                  <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); onClearFailed(); }}>
+                  <button type="button" role="menuitem" onClick={() => {
+                    setMenuOpen(false);
+                    if (window.confirm("Remove all failed downloads from history?")) onClearFailed();
+                  }}>
                     Clear failed
                   </button>
                 )}
