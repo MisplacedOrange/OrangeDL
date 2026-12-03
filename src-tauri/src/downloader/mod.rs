@@ -497,18 +497,17 @@ impl DownloadManager {
     }
 
     pub async fn cancel_download(&self, id: &str) -> Result<Download> {
-        let download = database::get_download(&self.pool, id)
-            .await?
-            .ok_or(DownloadError::NotFound)?;
-
         if let Some((token, intent)) = self.running_control(id) {
             intent.store(INTENT_CANCEL, Ordering::SeqCst);
             token.cancel();
         } else {
-            remove_partial_files(Path::new(&download.temp_path)).await;
+            let temp_path = database::get_temp_path(&self.pool, id)
+                .await?
+                .ok_or(DownloadError::NotFound)?;
+            remove_partial_files(Path::new(&temp_path)).await;
         }
 
-        let updated = database::set_status(&self.pool, id, DownloadStatus::Cancelled, None)
+        let updated = database::cancel_download(&self.pool, id)
             .await?
             .ok_or(DownloadError::NotFound)?;
         publish_full(&self.progress_tx, updated.clone()).await;
