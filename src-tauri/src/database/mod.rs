@@ -510,6 +510,7 @@ pub async fn update_transfer_metadata(
             last_modified = COALESCE(?, last_modified),
             updated_at = ?
         WHERE id = ?
+          AND (total_bytes IS NULL OR total_bytes != ?)
         "#,
     )
     .bind(total_bytes.map(to_i64))
@@ -518,6 +519,7 @@ pub async fn update_transfer_metadata(
     .bind(last_modified)
     .bind(now())
     .bind(id)
+    .bind(total_bytes)
     .execute(pool)
     .await?;
 
