@@ -375,6 +375,11 @@ impl DownloadManager {
             settings.global_speed_limit_bps.filter(|v| *v > 0),
         )
         .await?;
+        if !(1..=32).contains(&settings.max_concurrent_downloads) {
+            return Err(DownloadError::Config(
+                "concurrent downloads must be between 1 and 32".to_owned(),
+            ));
+        }
         database::set_max_concurrent_downloads(&self.pool, settings.max_concurrent_downloads)
             .await?;
         self.notify.notify_one();
