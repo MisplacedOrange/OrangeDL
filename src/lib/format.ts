@@ -10,8 +10,12 @@ export function formatBytes(value?: number | null): string {
     return "0 B";
   }
 
-  const index = Math.min(Math.floor(Math.log(value) / Math.log(1024)), BYTE_UNITS.length - 1);
-  const scaled = value / 1024 ** index;
+  let index = 0;
+  let scaled = value;
+  while (scaled >= 1024 && index < BYTE_UNITS.length - 1) {
+    scaled /= 1024;
+    index += 1;
+  }
   return `${scaled >= 10 || index === 0 ? scaled.toFixed(0) : scaled.toFixed(1)} ${BYTE_UNITS[index]}`;
 }
 
