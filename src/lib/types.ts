@@ -79,6 +79,7 @@ export interface AppSettings {
   defaultDownloadDirectory: string;
   defaultSpeedLimitBps: number | null;
   globalSpeedLimitBps: number | null;
+  proxyUrl: string | null;
   maxConcurrentDownloads: number;
   segmentConnections: number;
   autoResumeInterruptedDownloads: boolean;

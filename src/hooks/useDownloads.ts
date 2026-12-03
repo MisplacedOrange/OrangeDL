@@ -43,6 +43,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   defaultDownloadDirectory: "",
   defaultSpeedLimitBps: null,
   globalSpeedLimitBps: null,
+  proxyUrl: null,
   maxConcurrentDownloads: 3,
   segmentConnections: 32,
   autoResumeInterruptedDownloads: false,

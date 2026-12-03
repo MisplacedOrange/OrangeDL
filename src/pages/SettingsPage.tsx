@@ -67,15 +67,7 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
   const [directory, setDirectory] = useState(settings.defaultDownloadDirectory);
   const [defaultSpeedLimit, setDefaultSpeedLimit] = useState(mbps(settings.defaultSpeedLimitBps));
   const [globalSpeedLimit, setGlobalSpeedLimit] = useState(mbps(settings.globalSpeedLimitBps));
-  const [downloadScheduleEnabled, setDownloadScheduleEnabled] = useState(
-    settings.downloadScheduleEnabled ?? false,
-  );
-  const [downloadScheduleStart, setDownloadScheduleStart] = useState(
-    minutesToTime(settings.downloadScheduleStartMinute),
-  );
-  const [downloadScheduleEnd, setDownloadScheduleEnd] = useState(
-    minutesToTime(settings.downloadScheduleEndMinute),
-  );
+  const [proxyUrl, setProxyUrl] = useState(settings.proxyUrl ?? "");
   const [closeToTray, setCloseToTray] = useState(settings.closeToTray ?? true);
   const [notificationsEnabled, setNotificationsEnabled] = useState(
     settings.notificationsEnabled ?? true,
@@ -121,9 +113,7 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
     setDirectory(settings.defaultDownloadDirectory);
     setDefaultSpeedLimit(mbps(settings.defaultSpeedLimitBps));
     setGlobalSpeedLimit(mbps(settings.globalSpeedLimitBps));
-    setDownloadScheduleEnabled(settings.downloadScheduleEnabled ?? false);
-    setDownloadScheduleStart(minutesToTime(settings.downloadScheduleStartMinute));
-    setDownloadScheduleEnd(minutesToTime(settings.downloadScheduleEndMinute));
+    setProxyUrl(settings.proxyUrl ?? "");
     setCloseToTray(settings.closeToTray ?? true);
     setNotificationsEnabled(settings.notificationsEnabled ?? true);
     setNotificationSound(settings.notificationSound ?? false);
@@ -147,6 +137,7 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
       defaultDownloadDirectory: directory.trim(),
       defaultSpeedLimitBps: parseMbps(defaultSpeedLimit),
       globalSpeedLimitBps: parseMbps(globalSpeedLimit),
+      proxyUrl: proxyUrl.trim() || null,
       maxConcurrentDownloads: settings.maxConcurrentDownloads,
       segmentConnections: parsePositiveInt(segmentConnections, "Segment connections") ?? 32,
       autoResumeInterruptedDownloads: settings.autoResumeInterruptedDownloads,
@@ -196,6 +187,7 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
         defaultDownloadDirectory: parsed.defaultDownloadDirectory ?? settings.defaultDownloadDirectory,
         defaultSpeedLimitBps: parsed.defaultSpeedLimitBps ?? null,
         globalSpeedLimitBps: parsed.globalSpeedLimitBps ?? null,
+        proxyUrl: parsed.proxyUrl ?? null,
         maxConcurrentDownloads: parsed.maxConcurrentDownloads ?? settings.maxConcurrentDownloads,
         segmentConnections: parsed.segmentConnections ?? settings.segmentConnections,
         autoResumeInterruptedDownloads: parsed.autoResumeInterruptedDownloads ?? settings.autoResumeInterruptedDownloads,
@@ -411,7 +403,18 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
           </div>
 
           <label className="settings-field">
-            <span>Default speed limit MiB/s</span>
+            <span>HTTP/HTTPS proxy</span>
+            <input
+              value={proxyUrl}
+              onChange={(event) => setProxyUrl(event.target.value)}
+              placeholder="http://127.0.0.1:8080"
+              spellCheck={false}
+            />
+            <small>Applies to newly started transfers; embedded proxy credentials are not stored.</small>
+          </label>
+
+          <label className="settings-field">
+            <span>Default speed limit MB/s</span>
             <input
               value={defaultSpeedLimit}
               onChange={(event) => setDefaultSpeedLimit(event.target.value)}
