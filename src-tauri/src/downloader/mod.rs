@@ -566,22 +566,17 @@ impl DownloadManager {
     }
 
     pub async fn pause_download(&self, id: &str) -> Result<Download> {
-        let download = database::get_download(&self.pool, id)
-            .await?
-            .ok_or(DownloadError::NotFound)?;
-
-        if download.status.is_terminal() {
-            return Err(DownloadError::InvalidState(download.status));
-        }
-
         if let Some((token, intent)) = self.running_control(id) {
             intent.store(INTENT_PAUSE, Ordering::SeqCst);
             token.cancel();
         }
 
-        let updated = database::set_status(&self.pool, id, DownloadStatus::Paused, None)
-            .await?
-            .ok_or(DownloadError::NotFound)?;
+        let Some(updated) = database::pause_download_if_active(&self.pool, id).await? else {
+            return match database::get_download_status(&self.pool, id).await? {
+                Some(status) => Err(DownloadError::InvalidState(status)),
+                None => Err(DownloadError::NotFound),
+            };
+        };
         publish_full(&self.progress_tx, updated.clone()).await;
         Ok(updated)
     }
