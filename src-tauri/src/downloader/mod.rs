@@ -627,18 +627,18 @@ impl DownloadManager {
             return Err(DownloadError::InvalidState(download.status));
         }
 
-        if !matches!(
-            download.status,
-            DownloadStatus::Completed | DownloadStatus::Cancelled | DownloadStatus::Failed
-        ) {
-            return Err(DownloadError::InvalidState(download.status));
+        let Some((temp_path, status)) = database::delete_terminal_download(&self.pool, id).await?
+        else {
+            return match database::get_download(&self.pool, id).await? {
+                Some(download) => Err(DownloadError::InvalidState(download.status)),
+                None => Err(DownloadError::NotFound),
+            };
+        };
+
+        if status != DownloadStatus::Completed {
+            remove_partial_files(Path::new(&temp_path)).await;
         }
 
-        if download.status != DownloadStatus::Completed {
-            remove_partial_files(Path::new(&download.temp_path)).await;
-        }
-
-        database::delete_download(&self.pool, id).await?;
         Ok(id.to_owned())
     }
 
