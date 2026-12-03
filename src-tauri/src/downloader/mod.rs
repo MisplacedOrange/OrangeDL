@@ -1393,6 +1393,9 @@ impl DownloadManager {
             .or(download.total_bytes);
 
         database::set_total_bytes(pool, id, total_bytes).await?;
+        if let Some(remaining) = total_bytes.map(|total| total.saturating_sub(downloaded_bytes)) {
+            ensure_available_disk_space(&destination, remaining).await?;
+        }
 
         let identity_encoded = response
             .headers()
@@ -1903,6 +1906,26 @@ async fn throttle_if_needed(
     } else {
         Ok(())
     }
+}
+
+async fn ensure_available_disk_space(destination: &Path, required_bytes: u64) -> Result<()> {
+    if required_bytes == 0 {
+        return Ok(());
+    }
+    let directory = destination
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| PathBuf::from("."));
+    let available = tokio::task::spawn_blocking(move || fs2::free_space(directory))
+        .await
+        .map_err(|error| DownloadError::Config(format!("disk space check failed: {error}")))??;
+    if available < required_bytes {
+        return Err(DownloadError::Config(format!(
+            "insufficient disk space: need {} bytes, have {} bytes",
+            required_bytes, available
+        )));
+    }
+    Ok(())
 }
 
 async fn compute_sha256(path: &Path) -> Result<String> {
