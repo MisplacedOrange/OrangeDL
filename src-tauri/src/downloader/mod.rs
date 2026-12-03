@@ -38,7 +38,7 @@ const MAX_RETRIES: usize = 3;
 const PROGRESS_EVENT_CAPACITY: usize = 256;
 
 enum DownloadEvent {
-    Full(Download),
+    Full(Box<Download>),
     Progress(crate::models::DownloadProgress),
 }
 
@@ -1901,7 +1901,9 @@ fn publish_progress_sample(
 async fn publish_full(progress_tx: &ProgressSender, download: Download) {
     // Lifecycle transitions are not redundant; wait for bounded capacity rather
     // than silently losing completion, failure, pause, removal, or resume.
-    let _ = progress_tx.send(DownloadEvent::Full(download)).await;
+    let _ = progress_tx
+        .send(DownloadEvent::Full(Box::new(download)))
+        .await;
 }
 
 /// Exponential backoff with nanosecond-derived jitter.
