@@ -54,6 +54,7 @@ const MAX_FILE_NAME_CHARS: usize = 180;
 const INTENT_NONE: u8 = 0;
 const INTENT_PAUSE: u8 = 1;
 const INTENT_CANCEL: u8 = 2;
+const GLOBAL_LIMIT_UNLOADED: u64 = u64::MAX;
 const COMPOUND_EXTENSIONS: &[&str] = &[
     ".tar.gz",
     ".tar.bz2",
@@ -386,6 +387,10 @@ impl DownloadManager {
 
     pub async fn initialize(&self) -> Result<()> {
         let settings = database::get_app_settings(&self.pool, &self.app).await?;
+        self.global_speed_limit_bps.store(
+            settings.global_speed_limit_bps.unwrap_or(0),
+            Ordering::Relaxed,
+        );
         database::reset_interrupted(&self.pool, settings.auto_resume_interrupted_downloads).await?;
         database::cleanup_history(
             &self.pool,
@@ -1012,6 +1017,7 @@ impl DownloadManager {
         let host_limiters = Arc::clone(&self.host_limiters);
         let tasks = Arc::clone(&self.tasks);
         let notify = Arc::clone(&self.notify);
+        let global_speed_limit_bps = Arc::clone(&self.global_speed_limit_bps);
         let app = self.app.clone();
 
         tauri::async_runtime::spawn(async move {
@@ -1627,7 +1633,7 @@ impl DownloadManager {
             };
             let transfer_progress = Arc::new(AtomicU64::new(0));
             let shared_limit_bps = Arc::new(AtomicU64::new(
-                effective_speed_limit(pool, download.speed_limit_bps)
+                effective_speed_limit(pool, download.speed_limit_bps, global_speed_limit_bps)
                     .await?
                     .unwrap_or(0),
             ));
@@ -1660,7 +1666,7 @@ impl DownloadManager {
                     result = &mut transfer => break result,
                     _ = tokio::time::sleep(Duration::from_millis(PROGRESS_INTERVAL_MS)) => {
                         if last_limit_refresh.elapsed() >= Duration::from_secs(1) {
-                            match effective_speed_limit(pool, download.speed_limit_bps).await {
+                            match effective_speed_limit(pool, download.speed_limit_bps, global_speed_limit_bps).await {
                                 Ok(limit) => {
                                     shared_limit_bps.store(limit.unwrap_or(0), Ordering::Relaxed);
                                 }
@@ -1764,7 +1770,8 @@ impl DownloadManager {
         let mut smoothed_speed_bps = 0.0;
         let session_started = Instant::now();
         let session_start_bytes = downloaded_bytes;
-        let mut effective_limit_bps = effective_speed_limit(pool, download.speed_limit_bps).await?;
+        let mut effective_limit_bps =
+            effective_speed_limit(pool, download.speed_limit_bps, global_speed_limit_bps).await?;
         let mut last_limit_refresh = Instant::now();
         let mut suppress_zero_progress = false;
 
@@ -1801,7 +1808,9 @@ impl DownloadManager {
             downloaded_bytes = downloaded_bytes.saturating_add(chunk.len() as u64);
 
             if last_limit_refresh.elapsed() >= Duration::from_secs(1) {
-                effective_limit_bps = effective_speed_limit(pool, download.speed_limit_bps).await?;
+                effective_limit_bps =
+                    effective_speed_limit(pool, download.speed_limit_bps, global_speed_limit_bps)
+                        .await?;
                 last_limit_refresh = Instant::now();
             }
 
@@ -2106,6 +2115,7 @@ async fn clear_terminal_status(pool: &SqlitePool, status: DownloadStatus) -> Res
 async fn effective_speed_limit(
     pool: &SqlitePool,
     download_limit_bps: Option<u64>,
+    cached_global_limit_bps: &AtomicU64,
 ) -> Result<Option<u64>> {
     let global_limit_bps = database::get_global_speed_limit(pool).await?;
     let active_count = if global_limit_bps.is_some() {
