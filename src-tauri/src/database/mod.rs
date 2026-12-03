@@ -193,11 +193,12 @@ pub async fn reset_interrupted(pool: &SqlitePool, auto_resume: bool) -> Result<(
         SET status = ?,
             speed_bps = 0,
             updated_at = ?
-        WHERE status IN ('queued', 'downloading')
+        WHERE status = 'downloading' OR (? = 'paused' AND status = 'queued')
         "#,
     )
     .bind(target_status)
     .bind(now())
+    .bind(target_status)
     .execute(pool)
     .await?;
 
