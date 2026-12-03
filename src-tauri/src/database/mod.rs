@@ -65,6 +65,8 @@ pub async fn connect(app: &AppHandle) -> Result<SqlitePool> {
 }
 
 pub async fn migrate(pool: &SqlitePool) -> Result<()> {
+    let mut transaction = pool.begin().await?;
+
     sqlx::raw_sql(
         r#"
         CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY NOT NULL, applied_at TEXT NOT NULL);
@@ -94,12 +96,12 @@ pub async fn migrate(pool: &SqlitePool) -> Result<()> {
         );
         "#,
     )
-    .execute(pool)
+    .execute(&mut *transaction)
     .await?;
 
     let applied_version =
         sqlx::query_scalar::<_, i64>("SELECT COALESCE(MAX(version), 0) FROM schema_migrations")
-            .fetch_one(pool)
+            .fetch_one(&mut *transaction)
             .await?;
 
     if applied_version < 2 {
@@ -119,34 +121,38 @@ pub async fn migrate(pool: &SqlitePool) -> Result<()> {
         ];
 
         for sql in &executor_columns {
-            add_column_if_missing(pool, sql).await?;
+            add_column_if_missing(&mut *transaction, sql).await?;
         }
 
         sqlx::query(
             "CREATE INDEX IF NOT EXISTS idx_downloads_queue ON downloads(status, created_at ASC)",
         )
-        .execute(pool)
+        .execute(&mut *transaction)
         .await?;
 
         sqlx::query(
             "CREATE INDEX IF NOT EXISTS idx_downloads_retry ON downloads(next_retry_at) WHERE next_retry_at IS NOT NULL",
         )
-        .execute(pool)
+        .execute(&mut *transaction)
         .await?;
 
         sqlx::query("INSERT INTO schema_migrations (version, applied_at) VALUES (2, ?)")
             .bind(now())
-            .execute(pool)
+            .execute(&mut *transaction)
             .await?;
     }
 
     if applied_version < 3 {
         // v3: media/video download support
-        add_column_if_missing(pool, "ALTER TABLE downloads ADD COLUMN media_format TEXT").await?;
+        add_column_if_missing(
+            &mut *transaction,
+            "ALTER TABLE downloads ADD COLUMN media_format TEXT",
+        )
+        .await?;
 
         sqlx::query("INSERT INTO schema_migrations (version, applied_at) VALUES (3, ?)")
             .bind(now())
-            .execute(pool)
+            .execute(&mut *transaction)
             .await?;
     }
 
@@ -167,8 +173,11 @@ pub async fn migrate(pool: &SqlitePool) -> Result<()> {
     Ok(())
 }
 
-async fn add_column_if_missing(pool: &SqlitePool, sql: &'static str) -> Result<()> {
-    match sqlx::query(sql).execute(pool).await {
+async fn add_column_if_missing<'e, E>(executor: E, sql: &'static str) -> Result<()>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Sqlite>,
+{
+    match sqlx::query(sql).execute(executor).await {
         Ok(_) => Ok(()),
         Err(sqlx::Error::Database(e)) if e.message().contains("duplicate column") => Ok(()),
         Err(e) => Err(e.into()),
