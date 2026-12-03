@@ -477,20 +477,12 @@ impl DownloadManager {
             return Err(DownloadError::AlreadyRunning);
         }
 
-        let download = database::get_download(&self.pool, id)
-            .await?
-            .ok_or(DownloadError::NotFound)?;
-
-        if matches!(
-            download.status,
-            DownloadStatus::Completed | DownloadStatus::Cancelled
-        ) {
-            return Err(DownloadError::InvalidState(download.status));
-        }
-
-        let updated = database::set_status(&self.pool, id, DownloadStatus::Queued, None)
-            .await?
-            .ok_or(DownloadError::NotFound)?;
+        let Some(updated) = database::queue_download_if_resumable(&self.pool, id).await? else {
+            return match database::get_download(&self.pool, id).await? {
+                Some(download) => Err(DownloadError::InvalidState(download.status)),
+                None => Err(DownloadError::NotFound),
+            };
+        };
         publish_full(&self.progress_tx, updated.clone()).await;
         self.notify.notify_one();
         Ok(updated)

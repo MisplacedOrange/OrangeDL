@@ -369,6 +369,28 @@ pub async fn update_progress(
     Ok(row)
 }
 
+pub async fn queue_download_if_resumable(pool: &SqlitePool, id: &str) -> Result<Option<Download>> {
+    sqlx::query(
+        r#"
+        UPDATE downloads
+        SET status = 'queued',
+            updated_at = ?
+        WHERE id = ? AND status NOT IN ('completed', 'cancelled')
+        RETURNING id, url, file_name, destination, temp_path, total_bytes, downloaded_bytes,
+                  status, speed_bps, error, created_at, updated_at, speed_limit_bps,
+                  COALESCE(retry_count, 0) as retry_count,
+                  COALESCE(max_retries, 3) as max_retries,
+                  checksum_sha256
+        "#,
+    )
+    .bind(now())
+    .bind(id)
+    .try_map(download_from_row)
+    .fetch_optional(pool)
+    .await
+    .map_err(Into::into)
+}
+
 pub async fn set_status(
     pool: &SqlitePool,
     id: &str,
