@@ -229,8 +229,8 @@ export const DownloadCard = memo(function DownloadCard({
             </button>
           ) : null}
           {canResume ? (
-            <button type="button" className="row-action primary" onClick={() => onResume(download.id)} aria-label={`Resume ${download.fileName}`}>
-              Resume
+            <button type="button" className="row-action primary" onClick={() => onResume(download.id)} aria-label={`${download.status === "failed" ? "Retry" : "Resume"} ${download.fileName}`}>
+              {download.status === "failed" ? "Retry" : "Resume"}
             </button>
           ) : null}
           {canCancel ? (
