@@ -281,32 +281,46 @@ export function DownloadsPage({
 
   // --- Derived state ---------------------------------------------------------
 
-  const totalSpeed = useMemo(
-    () =>
-      downloads
-        .filter((d) => d.status === "downloading")
-        .reduce((total, d) => total + d.speedBps, 0),
-    [downloads],
-  );
-
-  const aggregateProgress = useMemo(() => {
+  const queueStats = useMemo(() => {
+    let totalSpeed = 0;
     let downloadedBytes = 0;
     let totalBytes = 0;
     let unknownSizeCount = 0;
+    let active = 0;
+    let completed = 0;
+    let failed = 0;
+    let runningOrQueued = 0;
+    let paused = 0;
+    let cancelled = 0;
+
     for (const download of downloads) {
-      if (!["queued", "downloading", "paused"].includes(download.status)) continue;
-      if (download.totalBytes && download.totalBytes > 0) {
-        totalBytes += download.totalBytes;
-        downloadedBytes += Math.min(download.downloadedBytes, download.totalBytes);
-      } else {
-        unknownSizeCount += 1;
+      if (download.status === "downloading") totalSpeed += download.speedBps;
+      if (["queued", "downloading", "paused"].includes(download.status)) {
+        active += 1;
+        if (download.totalBytes && download.totalBytes > 0) {
+          totalBytes += download.totalBytes;
+          downloadedBytes += Math.min(download.downloadedBytes, download.totalBytes);
+        } else {
+          unknownSizeCount += 1;
+        }
       }
+      if (download.status === "downloading" || download.status === "queued") runningOrQueued += 1;
+      if (download.status === "paused") paused += 1;
+      if (download.status === "completed") completed += 1;
+      if (download.status === "failed") failed += 1;
+      if (download.status === "cancelled") cancelled += 1;
     }
+
     return {
+      totalSpeed,
       downloadedBytes,
       totalBytes,
       unknownSizeCount,
       percent: totalBytes > 0 ? Math.round((downloadedBytes / totalBytes) * 100) : null,
+      counts: { all: downloads.length, active, completed, failed },
+      hasActive: runningOrQueued > 0,
+      hasPaused: paused > 0,
+      hasCancelled: cancelled > 0,
     };
   }, [downloads]);
 
@@ -362,17 +376,7 @@ export function DownloadsPage({
     scrollMargin: 31,
   });
 
-  const filterCounts = useMemo(() => {
-    let active = 0;
-    let completed = 0;
-    let failed = 0;
-    for (const download of downloads) {
-      if (["queued", "downloading", "paused"].includes(download.status)) active += 1;
-      if (download.status === "completed") completed += 1;
-      if (download.status === "failed") failed += 1;
-    }
-    return { all: downloads.length, active, completed, failed };
-  }, [downloads]);
+  const filterCounts = queueStats.counts;
 
   // --- Effects ---------------------------------------------------------------
 
@@ -518,11 +522,11 @@ export function DownloadsPage({
 
   // --- Render ----------------------------------------------------------------
 
-  const hasActive = downloads.some((d) => d.status === "downloading" || d.status === "queued");
-  const hasPaused = downloads.some((d) => d.status === "paused");
+  const hasActive = queueStats.hasActive;
+  const hasPaused = queueStats.hasPaused;
   const hasFailed = summary.failed > 0;
   const hasCompleted = summary.completed > 0;
-  const hasCancelled = downloads.some((d) => d.status === "cancelled");
+  const hasCancelled = queueStats.hasCancelled;
 
   function renderDownloadCard(download: Download) {
     return (
@@ -818,25 +822,25 @@ export function DownloadsPage({
       <footer className="download-statusbar">
         <div className="flex items-center gap-2">
           <span className="statusbar-label">Total speed</span>
-          <span className="speed-pill">{formatSpeed(totalSpeed)}</span>
+          <span className="speed-pill">{formatSpeed(queueStats.totalSpeed)}</span>
         </div>
-        {summary.active > 0 && aggregateProgress.percent != null ? (
+        {summary.active > 0 && queueStats.percent != null ? (
           <div
             className="queue-progress-summary"
-            aria-label={`Queue progress ${aggregateProgress.percent} percent, ${formatBytes(aggregateProgress.downloadedBytes)} of ${formatBytes(aggregateProgress.totalBytes)}`}
+            aria-label={`Queue progress ${queueStats.percent} percent, ${formatBytes(queueStats.downloadedBytes)} of ${formatBytes(queueStats.totalBytes)}`}
           >
             <span
               className="queue-progress-track"
               role="progressbar"
               aria-valuemin={0}
               aria-valuemax={100}
-              aria-valuenow={aggregateProgress.percent}
+              aria-valuenow={queueStats.percent}
             >
-              <span style={{ width: `${aggregateProgress.percent}%` }} />
+              <span style={{ width: `${queueStats.percent}%` }} />
             </span>
             <span className="statusbar-label truncate">
-              {aggregateProgress.percent}% · {formatBytes(aggregateProgress.downloadedBytes)} of {formatBytes(aggregateProgress.totalBytes)}
-              {aggregateProgress.unknownSizeCount > 0 ? ` · ${aggregateProgress.unknownSizeCount} unknown` : ""}
+              {queueStats.percent}% · {formatBytes(queueStats.downloadedBytes)} of {formatBytes(queueStats.totalBytes)}
+              {queueStats.unknownSizeCount > 0 ? ` · ${queueStats.unknownSizeCount} unknown` : ""}
             </span>
           </div>
         ) : (
