@@ -193,6 +193,7 @@ impl Drop for TaskCleanup {
 enum DownloadExit {
     Completed,
     Interrupted,
+    FailedPermanent,
 }
 
 pub struct DownloadManager {
@@ -1121,6 +1122,7 @@ impl DownloadManager {
                     Self::finalize_interruption(&pool, &progress_tx, &id, &control).await;
                     break;
                 }
+                Ok(DownloadExit::FailedPermanent) => break,
                 Err(error) => {
                     if control.token.is_cancelled() {
                         Self::finalize_interruption(&pool, &progress_tx, &id, &control).await;
@@ -1254,7 +1256,11 @@ impl DownloadManager {
         if status == StatusCode::RANGE_NOT_SATISFIABLE && downloaded_bytes > 0 {
             if let Some(total) = download.total_bytes {
                 if downloaded_bytes >= total {
-                    finalize_file(pool, id, &temp_path, &destination, total, progress_tx).await?;
+                    if !finalize_file(pool, id, &temp_path, &destination, total, progress_tx)
+                        .await?
+                    {
+                        return Ok(DownloadExit::FailedPermanent);
+                    }
                     return Ok(DownloadExit::Completed);
                 }
             }
@@ -1490,7 +1496,9 @@ impl DownloadManager {
                 tokio::fs::create_dir_all(parent).await?;
             }
 
-            finalize_file(pool, id, &temp_path, &destination, total, progress_tx).await?;
+            if !finalize_file(pool, id, &temp_path, &destination, total, progress_tx).await? {
+                return Ok(DownloadExit::FailedPermanent);
+            }
             return Ok(DownloadExit::Completed);
         }
 
@@ -1614,7 +1622,9 @@ impl DownloadManager {
         }
 
         let final_size = total_bytes.unwrap_or(downloaded_bytes);
-        finalize_file(pool, id, &temp_path, &destination, final_size, progress_tx).await?;
+        if !finalize_file(pool, id, &temp_path, &destination, final_size, progress_tx).await? {
+            return Ok(DownloadExit::FailedPermanent);
+        }
         Ok(DownloadExit::Completed)
     }
 
@@ -1740,7 +1750,7 @@ async fn finalize_file(
     destination: &Path,
     final_size: u64,
     progress_tx: &ProgressSender,
-) -> Result<()> {
+) -> Result<bool> {
     if let Some(expected) = database::get_download_checksum(pool, id).await? {
         let verification_path = if tokio::fs::try_exists(temp_path).await? {
             temp_path
@@ -1760,7 +1770,7 @@ async fn finalize_file(
             {
                 publish_full(progress_tx, download).await;
             }
-            return Err(DownloadError::Config(message));
+            return Ok(false);
         }
     }
 
@@ -1774,7 +1784,7 @@ async fn finalize_file(
         publish_full(progress_tx, download).await;
     }
 
-    Ok(())
+    Ok(true)
 }
 
 async fn effective_speed_limit(
