@@ -1087,7 +1087,7 @@ impl DownloadManager {
         // guaranteeing in-order persistence. Capacity one is enough because
         // only the newest progress sample is useful; dropping superseded
         // samples prevents pathological output rates from growing memory.
-        let (raw_tx, mut raw_rx) = mpsc::channel::<media_extractor::YtDlpProgress>(1);
+        let (raw_tx, mut raw_rx) = mpsc::channel::<media_extractor::YtDlpProgress>(8);
         let consumer = {
             let pool = pool.clone();
             let id = id.clone();
@@ -1115,7 +1115,10 @@ impl DownloadManager {
                     }
                 };
 
-                while let Some(prog) = raw_rx.recv().await {
+                while let Some(mut prog) = raw_rx.recv().await {
+                    while let Ok(newer) = raw_rx.try_recv() {
+                        prog = newer;
+                    }
                     if last_emit.elapsed() >= Duration::from_millis(PROGRESS_INTERVAL_MS) {
                         flush(prog, &pool).await;
                         last_emit = Instant::now();
