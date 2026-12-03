@@ -146,7 +146,19 @@ export const SettingsPage = memo(function SettingsPage({ settings, onSave, onCle
     setHistoryMaxRows(settings.historyMaxRows ? String(settings.historyMaxRows) : "");
     setDefaultVideoQuality(settings.defaultVideoQuality ?? "best");
     setTheme(settings.theme);
-  }, [settings]);
+  }, [
+    settings.defaultDownloadDirectory,
+    settings.defaultSpeedLimitBps,
+    settings.globalSpeedLimitBps,
+    settings.closeToTray,
+    settings.notificationsEnabled,
+    settings.notificationSound,
+    settings.backgroundUpdateNotifications,
+    settings.autoOpenFolderOnCompletion,
+    settings.historyRetentionDays,
+    settings.historyMaxRows,
+    settings.theme,
+  ]);
 
   async function handleThemeSelect(id: string) {
     setTheme(id);
