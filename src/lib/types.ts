@@ -55,6 +55,7 @@ export interface StartDownloadRequest {
   fileName?: string | null;
   directory?: string | null;
   speedLimitBps?: number | null;
+  checksumSha256?: string | null;
 }
 
 export interface UpdateDownloadOptionsRequest {
