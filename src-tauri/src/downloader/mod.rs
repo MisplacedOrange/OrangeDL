@@ -1897,8 +1897,13 @@ impl DownloadManager {
             .and_then(|n| n.to_str())
             .unwrap_or(&file_name)
             .to_owned();
-        database::update_download_destination(&self.pool, id, &new_dest_str, &new_file_name)
-            .await?;
+        if let Err(error) =
+            database::update_download_destination(&self.pool, id, &new_dest_str, &new_file_name)
+                .await
+        {
+            let _ = tokio::fs::rename(&new_destination, &destination).await;
+            return Err(error);
+        }
 
         database::get_download(&self.pool, id)
             .await?
@@ -1927,8 +1932,13 @@ impl DownloadManager {
             .and_then(|n| n.to_str())
             .unwrap_or(&sanitized)
             .to_owned();
-        database::update_download_destination(&self.pool, id, &new_dest_str, &new_file_name)
-            .await?;
+        if let Err(error) =
+            database::update_download_destination(&self.pool, id, &new_dest_str, &new_file_name)
+                .await
+        {
+            let _ = tokio::fs::rename(&new_destination, &destination).await;
+            return Err(error);
+        }
 
         database::get_download(&self.pool, id)
             .await?
