@@ -326,7 +326,6 @@ export function DownloadsPage({
       : "all";
 
   const visibleDownloads = useMemo(() => {
-    pruneCreatedAtMillisCache(downloads);
     const needle = deferredSearch.trim().toLowerCase();
     const matches = downloads.filter((download) => {
       const matchesSearch =
@@ -375,6 +374,10 @@ export function DownloadsPage({
   }, [downloads]);
 
   // --- Effects ---------------------------------------------------------------
+
+  useEffect(() => {
+    pruneCreatedAtMillisCache(downloads);
+  }, [downloads]);
 
   useEffect(() => {
     storeValue("orangedl.downloadSort", sort);
