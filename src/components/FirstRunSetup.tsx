@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2025 MisplacedOrange
 // SPDX-License-Identifier: GPL-3.0-only
 
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, memo, useCallback, useEffect, useState } from "react";
 import { orangeApi } from "../lib/tauri";
 import type { AppSettings } from "../lib/types";
 
@@ -10,7 +10,7 @@ interface FirstRunSetupProps {
   onSave: (settings: AppSettings) => Promise<void>;
 }
 
-export function FirstRunSetup({ settings, onSave }: FirstRunSetupProps) {
+export const FirstRunSetup = memo(function FirstRunSetup({ settings, onSave }: FirstRunSetupProps) {
   const [directory, setDirectory] = useState(settings.defaultDownloadDirectory);
   const [closeToTray, setCloseToTray] = useState(settings.closeToTray ?? true);
   const [saving, setSaving] = useState(false);
@@ -100,4 +100,4 @@ export function FirstRunSetup({ settings, onSave }: FirstRunSetupProps) {
       </form>
     </div>
   );
-}
+});
