@@ -302,11 +302,9 @@ pub async fn get_next_queued(pool: &SqlitePool, limit: u32) -> Result<Vec<Downlo
     )
     .bind(now())
     .bind(limit)
-    .try_map(download_from_row)
     .fetch_all(pool)
-    .await?;
-
-    Ok(rows)
+    .await
+    .map_err(Into::into)
 }
 
 pub async fn get_executor_summary(pool: &SqlitePool) -> Result<ExecutorSummary> {
@@ -1332,10 +1330,10 @@ mod tests {
             insert_download(&pool, &dl).await.expect("insert");
         }
 
-        let queued = get_next_queued(&pool, 10).await.expect("get_next_queued");
-        assert_eq!(queued.len(), 3);
-        assert_eq!(queued[0].id, "first");
-        assert_eq!(queued[2].id, "third");
+        let queued = get_next_queued_ids(&pool, 10)
+            .await
+            .expect("get_next_queued_ids");
+        assert_eq!(queued, ["first", "second", "third"]);
     }
 
     #[tokio::test]

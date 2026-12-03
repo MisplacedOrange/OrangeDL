@@ -81,7 +81,7 @@ impl DownloadExecutor {
 
         if active_count < max_concurrent {
             let slots = (max_concurrent - active_count) as u32;
-            match database::get_next_queued(&self.pool, slots).await {
+            match database::get_next_queued_ids(&self.pool, slots).await {
                 Ok(queued) => {
                     let active_urls = database::get_downloading_urls(&self.pool)
                         .await
