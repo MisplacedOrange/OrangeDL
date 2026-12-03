@@ -523,14 +523,26 @@ pub async fn update_download_speed_limit(
     id: &str,
     speed_limit_bps: Option<u64>,
 ) -> Result<Option<Download>> {
-    sqlx::query("UPDATE downloads SET speed_limit_bps = ?, updated_at = ? WHERE id = ?")
-        .bind(speed_limit_bps.map(to_i64))
-        .bind(now())
-        .bind(id)
-        .execute(pool)
-        .await?;
-
-    get_download(pool, id).await
+    sqlx::query(
+        r#"
+        UPDATE downloads
+        SET speed_limit_bps = ?,
+            updated_at = ?
+        WHERE id = ?
+        RETURNING id, url, file_name, destination, temp_path, total_bytes, downloaded_bytes,
+                  status, speed_bps, error, created_at, updated_at, speed_limit_bps,
+                  COALESCE(retry_count, 0) as retry_count,
+                  COALESCE(max_retries, 3) as max_retries,
+                  checksum_sha256
+        "#,
+    )
+    .bind(speed_limit_bps.map(to_i64))
+    .bind(now())
+    .bind(id)
+    .try_map(download_from_row)
+    .fetch_optional(pool)
+    .await
+    .map_err(Into::into)
 }
 
 pub async fn get_app_settings(pool: &SqlitePool, app: &AppHandle) -> Result<AppSettings> {
