@@ -205,23 +205,26 @@ function parseImportDefinitions(text: string): StartDownloadRequest[] {
     return [];
   }
   const values = Array.isArray(parsed) ? parsed : [parsed];
-  return values
-    .map((value): StartDownloadRequest | null => {
-      if (typeof value === "string") return { url: value };
-      if (!value || typeof value !== "object") return null;
-      const record = value as Record<string, unknown>;
-      if (typeof record.url !== "string") return null;
-      return {
-        url: record.url,
-        fileName: typeof record.fileName === "string" ? record.fileName : null,
-        directory: typeof record.directory === "string" ? record.directory : null,
-        speedLimitBps:
-          typeof record.speedLimitBps === "number" && record.speedLimitBps > 0
-            ? record.speedLimitBps
-            : null,
-      };
-    })
-    .filter((request): request is StartDownloadRequest => Boolean(request));
+  const requests: StartDownloadRequest[] = [];
+  for (const value of values) {
+    if (typeof value === "string") {
+      requests.push({ url: value });
+      continue;
+    }
+    if (!value || typeof value !== "object") continue;
+    const record = value as Record<string, unknown>;
+    if (typeof record.url !== "string") continue;
+    requests.push({
+      url: record.url,
+      fileName: typeof record.fileName === "string" ? record.fileName : null,
+      directory: typeof record.directory === "string" ? record.directory : null,
+      speedLimitBps:
+        typeof record.speedLimitBps === "number" && record.speedLimitBps > 0
+          ? record.speedLimitBps
+          : null,
+    });
+  }
+  return requests;
 }
 
 // --- Component ---------------------------------------------------------------
