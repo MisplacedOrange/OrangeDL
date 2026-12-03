@@ -503,19 +503,11 @@ pub async fn delete_downloads_by_status(
     pool: &SqlitePool,
     status: DownloadStatus,
 ) -> Result<Vec<String>> {
-    let ids: Vec<String> = sqlx::query_scalar("SELECT id FROM downloads WHERE status = ?")
+    sqlx::query_scalar("DELETE FROM downloads WHERE status = ? RETURNING id")
         .bind(status.as_str())
         .fetch_all(pool)
-        .await?;
-
-    if !ids.is_empty() {
-        sqlx::query("DELETE FROM downloads WHERE status = ?")
-            .bind(status.as_str())
-            .execute(pool)
-            .await?;
-    }
-
-    Ok(ids)
+        .await
+        .map_err(Into::into)
 }
 
 pub async fn update_download_speed_limit(
