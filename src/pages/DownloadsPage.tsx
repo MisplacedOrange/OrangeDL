@@ -35,23 +35,15 @@ const STATUS_SORT_ORDER: Record<string, number> = {
 };
 
 function createdAtMillis(download: Download): number {
-  const cached = createdAtMillisCache.get(download.id);
+  const cached = createdAtMillisCache.get(download);
   if (cached !== undefined) return cached;
 
   const parsed = Date.parse(download.createdAt);
   const value = Number.isNaN(parsed) ? 0 : parsed;
-  createdAtMillisCache.set(download.id, value);
+  createdAtMillisCache.set(download, value);
   return value;
 }
 
-function pruneCreatedAtMillisCache(downloads: Download[]) {
-  if (createdAtMillisCache.size <= downloads.length + 128) return;
-
-  const liveIds = new Set(downloads.map((download) => download.id));
-  for (const id of createdAtMillisCache.keys()) {
-    if (!liveIds.has(id)) createdAtMillisCache.delete(id);
-  }
-}
 
 interface DownloadsPageProps {
   downloads: Download[];
