@@ -525,17 +525,27 @@ export const DownloadCard = memo(function DownloadCard({
   );
 });
 
+const addedLabelCache = new Map<string, string>();
+
 function formatAdded(value: string): string {
+  const cached = addedLabelCache.get(value);
+  if (cached !== undefined) return cached;
+
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
+  let label = "";
+  if (!Number.isNaN(date.getTime())) {
+    const today = new Date();
+    const sameDay =
+      date.getFullYear() === today.getFullYear() &&
+      date.getMonth() === today.getMonth() &&
+      date.getDate() === today.getDate();
 
-  const today = new Date();
-  const sameDay =
-    date.getFullYear() === today.getFullYear() &&
-    date.getMonth() === today.getMonth() &&
-    date.getDate() === today.getDate();
-
-  if (sameDay) return `Today ${date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
-  return date.toLocaleDateString([], { month: "short", day: "numeric" });
+    label = sameDay
+      ? `Today ${date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+      : date.toLocaleDateString([], { month: "short", day: "numeric" });
+  }
+  if (addedLabelCache.size >= 1024) addedLabelCache.clear();
+  addedLabelCache.set(value, label);
+  return label;
 }
 
