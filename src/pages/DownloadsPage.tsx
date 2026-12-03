@@ -1114,23 +1114,23 @@ export function DownloadsPage({
             </svg>
           ) : null}
         </div>
-        {summary.active > 0 && aggregateProgress.percent != null ? (
+        {summary.active > 0 && queueStats.percent != null ? (
           <div
             className="queue-progress-summary"
-            aria-label={`Queue progress ${aggregateProgress.percent} percent, ${formatBytes(aggregateProgress.downloadedBytes)} of ${formatBytes(aggregateProgress.totalBytes)}`}
+            aria-label={`Queue progress ${queueStats.percent} percent, ${formatBytes(queueStats.downloadedBytes)} of ${formatBytes(queueStats.totalBytes)}`}
           >
             <span
               className="queue-progress-track"
               role="progressbar"
               aria-valuemin={0}
               aria-valuemax={100}
-              aria-valuenow={aggregateProgress.percent}
+              aria-valuenow={queueStats.percent}
             >
-              <span style={{ width: `${aggregateProgress.percent}%` }} />
+              <span style={{ width: `${queueStats.percent}%` }} />
             </span>
             <span className="statusbar-label truncate">
-              {aggregateProgress.percent}% · {formatBytes(aggregateProgress.downloadedBytes)} of {formatBytes(aggregateProgress.totalBytes)}
-              {aggregateProgress.unknownSizeCount > 0 ? ` · ${aggregateProgress.unknownSizeCount} unknown` : ""}
+              {queueStats.percent}% · {formatBytes(queueStats.downloadedBytes)} of {formatBytes(queueStats.totalBytes)}
+              {queueStats.unknownSizeCount > 0 ? ` · ${queueStats.unknownSizeCount} unknown` : ""}
             </span>
           </div>
         ) : (
