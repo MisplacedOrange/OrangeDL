@@ -96,11 +96,12 @@ export function useDownloads(pushToast: PushToast) {
   const applyDownloadProgress = useCallback((updates: DownloadProgress[]) => {
     setDownloads((current) => {
       let next: Download[] | null = null;
+      const indexes = new Map(current.map((item, index) => [item.id, index]));
 
       for (const progress of updates) {
         const rows = next ?? current;
-        const index = rows.findIndex((item) => item.id === progress.id);
-        if (index < 0) continue;
+        const index = indexes.get(progress.id);
+        if (index === undefined) continue;
 
         const previous = rows[index];
         if (
@@ -260,16 +261,19 @@ export function useDownloads(pushToast: PushToast) {
   const startDownloads = useCallback(
     async (requests: StartDownloadRequest[]) => {
       const results = await Promise.allSettled(requests.map((r) => orangeApi.startDownload(r)));
-      let added = 0;
+      const addedDownloads: Download[] = [];
       let failed = 0;
       for (const result of results) {
         if (result.status === "fulfilled") {
-          upsertDownload(result.value);
-          added++;
+          addedDownloads.push(result.value);
         } else {
           failed++;
         }
       }
+      if (addedDownloads.length > 0) {
+        setDownloads((current) => sortDownloads([...current, ...addedDownloads]));
+      }
+      const added = addedDownloads.length;
       if (added > 0) {
         pushToast({
           title: added === 1 ? "Download added" : `${added} downloads added`,
