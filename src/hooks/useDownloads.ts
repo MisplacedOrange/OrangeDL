@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2025 MisplacedOrange
 // SPDX-License-Identifier: GPL-3.0-only
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ToastKind } from "./useToasts";
 import {
   onDeepLinkUrl,
@@ -68,6 +68,7 @@ export function useDownloads(pushToast: PushToast) {
   const [addModalInitialUrl, setAddModalInitialUrl] = useState("");
   const [downloads, setDownloads] = useState<Download[]>([]);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const settingsRef = useRef(settings);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
 
@@ -166,6 +167,10 @@ export function useDownloads(pushToast: PushToast) {
   // --- Effects ---------------------------------------------------------------
 
   useEffect(() => {
+    settingsRef.current = settings;
+  }, [settings]);
+
+  useEffect(() => {
     void refresh();
   }, [refresh]);
 
@@ -186,6 +191,22 @@ export function useDownloads(pushToast: PushToast) {
 
     void onDownloadFinished((download) => {
       upsertDownload(download);
+      if (settingsRef.current.notificationSound && "AudioContext" in window) {
+        try {
+          const audio = new AudioContext();
+          const oscillator = audio.createOscillator();
+          const gain = audio.createGain();
+          oscillator.frequency.value = 880;
+          gain.gain.setValueAtTime(0.08, audio.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 0.25);
+          oscillator.connect(gain).connect(audio.destination);
+          oscillator.start();
+          oscillator.stop(audio.currentTime + 0.25);
+          window.setTimeout(() => void audio.close().catch(() => undefined), 300);
+        } catch {
+          // Browser audio policies can reject playback before user interaction.
+        }
+      }
       pushToast({
         title: "Download complete",
         message: download.fileName,
