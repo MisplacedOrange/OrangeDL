@@ -308,7 +308,11 @@ pub async fn get_total_speed_bps(pool: &SqlitePool) -> Result<f64> {
     Ok(speed.max(0.0))
 }
 
-fn estimate_eta(total_bytes: Option<u64>, downloaded_bytes: u64, speed_bps: f64) -> Option<u64> {
+pub(crate) fn estimate_eta(
+    total_bytes: Option<u64>,
+    downloaded_bytes: u64,
+    speed_bps: f64,
+) -> Option<u64> {
     let total = total_bytes?;
     if speed_bps <= 1.0 || downloaded_bytes >= total {
         return None;
@@ -895,7 +899,7 @@ async fn delete_setting(pool: &SqlitePool, key: &str) -> Result<()> {
     Ok(())
 }
 
-fn now() -> String {
+pub(crate) fn now() -> String {
     chrono::Utc::now().to_rfc3339()
 }
 
