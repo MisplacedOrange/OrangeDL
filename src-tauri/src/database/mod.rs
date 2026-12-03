@@ -405,17 +405,24 @@ pub async fn set_status(
 }
 
 pub async fn set_total_bytes(pool: &SqlitePool, id: &str, total_bytes: Option<u64>) -> Result<()> {
+    let Some(total_bytes) = total_bytes else {
+        return Ok(());
+    };
+    let total_bytes = to_i64(total_bytes);
+
     sqlx::query(
         r#"
         UPDATE downloads
-        SET total_bytes = COALESCE(?, total_bytes),
+        SET total_bytes = ?,
             updated_at = ?
         WHERE id = ?
+          AND (total_bytes IS NULL OR total_bytes != ?)
         "#,
     )
-    .bind(total_bytes.map(to_i64))
+    .bind(total_bytes)
     .bind(now())
     .bind(id)
+    .bind(total_bytes)
     .execute(pool)
     .await?;
 
