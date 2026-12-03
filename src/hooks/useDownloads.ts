@@ -70,28 +70,40 @@ export function useDownloads(pushToast: PushToast) {
 
   // --- Core helpers ----------------------------------------------------------
 
-  const upsertDownload = useCallback((download: Download) => {
+  const upsertDownloads = useCallback((incoming: Download[]) => {
+    if (incoming.length === 0) return;
+
     setDownloads((current) => {
-      const index = current.findIndex((item) => item.id === download.id);
+      const indexById = new Map(current.map((item, index) => [item.id, index]));
+      let next: Download[] | null = null;
+      let needsSort = false;
 
-      if (index < 0) {
-        return sortDownloads([...current, download]);
+      for (const download of incoming) {
+        const index = indexById.get(download.id);
+        next ??= [...current];
+
+        if (index === undefined) {
+          indexById.set(download.id, next.length);
+          next.push(download);
+          needsSort = true;
+          continue;
+        }
+
+        const previous = next[index];
+        next[index] = download;
+        needsSort ||=
+          previous.status !== download.status || previous.createdAt !== download.createdAt;
       }
 
-      const previous = current[index];
-      const next = [...current];
-      next[index] = download;
-
-      if (
-        previous.status !== download.status ||
-        previous.createdAt !== download.createdAt
-      ) {
-        return sortDownloads(next);
-      }
-
-      return next;
+      if (!next) return current;
+      return needsSort ? sortDownloads(next) : next;
     });
   }, []);
+
+  const upsertDownload = useCallback(
+    (download: Download) => upsertDownloads([download]),
+    [upsertDownloads],
+  );
 
   const applyDownloadProgress = useCallback((updates: DownloadProgress[]) => {
     setDownloads((current) => {
@@ -262,14 +274,16 @@ export function useDownloads(pushToast: PushToast) {
       const results = await Promise.allSettled(requests.map((r) => orangeApi.startDownload(r)));
       let added = 0;
       let failed = 0;
+      const addedDownloads: Download[] = [];
       for (const result of results) {
         if (result.status === "fulfilled") {
-          upsertDownload(result.value);
+          addedDownloads.push(result.value);
           added++;
         } else {
           failed++;
         }
       }
+      upsertDownloads(addedDownloads);
       if (added > 0) {
         pushToast({
           title: added === 1 ? "Download added" : `${added} downloads added`,
@@ -280,7 +294,7 @@ export function useDownloads(pushToast: PushToast) {
         pushToast({ title: `${failed} download${failed === 1 ? "" : "s"} failed to add`, kind: "error" });
       }
     },
-    [pushToast, upsertDownload],
+    [pushToast, upsertDownloads],
   );
 
   const startVideoDownload = useCallback(
