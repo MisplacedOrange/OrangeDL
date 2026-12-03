@@ -488,11 +488,13 @@ export function DownloadsPage({
     event.preventDefault();
     setDragActive(false);
     if (event.dataTransfer.files.length > 0) {
-      const texts = await Promise.all(
-        Array.from(event.dataTransfer.files)
-          .filter((file) => file.type.startsWith("text/") || /\.(txt|url|json)$/i.test(file.name))
-          .map((file) => file.text()),
-      );
+      const readers: Array<Promise<string>> = [];
+      for (const file of Array.from(event.dataTransfer.files)) {
+        if (file.type.startsWith("text/") || /\.(txt|url|json)$/i.test(file.name)) {
+          readers.push(file.text());
+        }
+      }
+      const texts = await Promise.all(readers);
       const urls = extractUrls(texts.join("\n"));
       if (urls.length > 0) openWithUrl(urls.join("\n"));
       return;
