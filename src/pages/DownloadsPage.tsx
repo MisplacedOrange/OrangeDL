@@ -141,17 +141,15 @@ function sourceName(url: string): string {
   }
 }
 
-const searchTextCache = new WeakMap<Download, { fileName: string; url: string }>();
-
-function searchText(download: Download): { fileName: string; url: string } {
-  const cached = searchTextCache.get(download);
-  if (cached) return cached;
-  const value = {
-    fileName: download.fileName.toLowerCase(),
-    url: download.url.toLowerCase(),
-  };
-  searchTextCache.set(download, value);
-  return value;
+function fileTypeName(fileName: string): string {
+  const extension = fileName.split(".").pop()?.toLowerCase() ?? "";
+  if (["mp4", "mkv", "avi", "mov", "webm", "m4v"].includes(extension)) return "Videos";
+  if (["mp3", "flac", "wav", "ogg", "opus", "m4a", "aac"].includes(extension)) return "Audio";
+  if (["jpg", "jpeg", "png", "gif", "webp", "avif", "bmp", "svg"].includes(extension)) return "Images";
+  if (["zip", "rar", "7z", "tar", "gz", "bz2", "xz", "zst"].includes(extension)) return "Archives";
+  if (["pdf", "doc", "docx", "txt", "md", "xls", "xlsx", "ppt", "pptx", "csv"].includes(extension)) return "Documents";
+  if (["exe", "msi", "dmg", "pkg", "deb", "rpm", "appimage"].includes(extension)) return "Programs";
+  return "Other";
 }
 
 function downloadSourceName(download: Download): string {
@@ -288,6 +286,7 @@ export function DownloadsPage({
   const [filter, setFilter] = useState<FilterId>("all");
   const [sort, setSort] = useState<SortId>(storedSort);
   const [source, setSource] = useState("all");
+  const [typeFilter, setTypeFilter] = useState("all");
   const [compact, setCompact] = useState(storedCompactMode);
   const [pinnedIds, setPinnedIds] = useState<Set<string>>(storedPinnedIds);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
@@ -368,6 +367,21 @@ export function DownloadsPage({
       ? source
       : "all";
 
+  const typeOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const download of downloads) {
+      const name = fileTypeName(download.fileName);
+      counts.set(name, (counts.get(name) ?? 0) + 1);
+    }
+    return [...counts]
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => filenameCollator.compare(a.name, b.name));
+  }, [downloads]);
+  const activeType =
+    typeFilter === "all" || typeOptions.some((option) => option.name === typeFilter)
+      ? typeFilter
+      : "all";
+
   const visibleDownloads = useMemo(() => {
     pruneCreatedAtMillisCache(downloads);
     const needle = deferredSearch.trim().toLowerCase();
@@ -381,7 +395,8 @@ export function DownloadsPage({
         (filter === "active" && ACTIVE_STATUSES.has(download.status)) ||
         download.status === filter;
       const matchesSource = activeSource === "all" || downloadSourceName(download) === activeSource;
-      return matchesSearch && matchesFilter && matchesSource;
+      const matchesType = activeType === "all" || fileTypeName(download.fileName) === activeType;
+      return matchesSearch && matchesFilter && matchesSource && matchesType;
     });
     if (sort === "newest" && pinnedIds.size === 0) return matches;
 
@@ -397,7 +412,7 @@ export function DownloadsPage({
       }
       return createdAtMillis(b) - createdAtMillis(a);
     });
-  }, [activeSource, downloads, filter, deferredSearch, pinnedIds, sort]);
+  }, [activeSource, activeType, downloads, filter, deferredSearch, pinnedIds, sort]);
 
   const useVirtualRows = visibleDownloads.length >= 50;
   const rowGap = compact ? 2 : 8;
@@ -723,6 +738,24 @@ export function DownloadsPage({
             >
               <option value="all">All sources ({downloads.length})</option>
               {sourceOptions.map((option) => (
+                <option key={option.name} value={option.name}>
+                  {option.name} ({option.count})
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
+
+        {typeOptions.length > 1 ? (
+          <label className="download-sort download-type-filter">
+            <span className="sr-only">Filter downloads by file type</span>
+            <select
+              value={activeType}
+              onChange={(event) => setTypeFilter(event.target.value)}
+              aria-label="Filter downloads by file type"
+            >
+              <option value="all">All types ({downloads.length})</option>
+              {typeOptions.map((option) => (
                 <option key={option.name} value={option.name}>
                   {option.name} ({option.count})
                 </option>
