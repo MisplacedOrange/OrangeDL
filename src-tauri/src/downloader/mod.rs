@@ -1368,15 +1368,16 @@ impl DownloadManager {
         let remaining_bytes = total_bytes
             .map(|total| total.saturating_sub(downloaded_bytes))
             .unwrap_or(0);
+        let advertised_accept_ranges = response
+            .headers()
+            .get(ACCEPT_RANGES)
+            .and_then(|value| value.to_str().ok())
+            .map(|value| value.trim().to_ascii_lowercase());
         let mut accepts_byte_ranges = status == StatusCode::PARTIAL_CONTENT
-            || response
-                .headers()
-                .get(ACCEPT_RANGES)
-                .and_then(|value| value.to_str().ok())
-                .map(|value| value.eq_ignore_ascii_case("bytes"))
-                .unwrap_or(false);
+            || advertised_accept_ranges.as_deref() == Some("bytes");
 
-        if !accepts_byte_ranges
+        if advertised_accept_ranges.as_deref() != Some("none")
+            && !accepts_byte_ranges
             && identity_encoded
             && remaining_bytes >= transfer::SEGMENTED_MIN_SIZE
         {
