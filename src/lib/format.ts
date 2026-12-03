@@ -3,7 +3,7 @@
 
 import type { Download, DownloadStatus } from "./types";
 
-const BYTE_UNITS = ["B", "KB", "MB", "GB", "TB"];
+const BYTE_UNITS = ["B", "KiB", "MiB", "GiB", "TiB"];
 
 export function formatBytes(value?: number | null): string {
   if (!value || value <= 0) {
