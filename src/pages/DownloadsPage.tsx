@@ -21,7 +21,7 @@ import { formatBytes, formatSpeed } from "../lib/format";
 const filenameCollator = new Intl.Collator(undefined, { sensitivity: "base" });
 const createdAtMillisCache = new Map<string, number>();
 const sourceNameCache = new WeakMap<Download, string>();
-const ACTIVE_STATUSES = new Set<Download["status"]>(["queued", "downloading", "paused"]);
+const searchTextCache = new WeakMap<Download, string>();
 
 function createdAtMillis(download: Download): number {
   const cached = createdAtMillisCache.get(download.id);
@@ -165,6 +165,20 @@ function downloadSourceName(download: Download): string {
   const name = sourceName(download.url);
   sourceNameCache.set(download, name);
   return name;
+}
+
+
+function downloadSearchText(download: Download): string {
+  const cached = searchTextCache.get(download);
+  if (cached !== undefined) return cached;
+
+  const text = `${download.fileName}\n${download.url}`.toLowerCase();
+  searchTextCache.set(download, text);
+  return text;
+}
+
+function extractUrls(text: string): string[] {
+  return Array.from(new Set(text.match(/https?:\/\/[^\s"'<>]+/gi) ?? []));
 }
 
 function csvValue(value: unknown): string {
@@ -393,8 +407,7 @@ export function DownloadsPage({
     const matches = downloads.filter((download) => {
       const matchesSearch =
         !needle ||
-        searchText(download).fileName.includes(needle) ||
-        searchText(download).url.includes(needle);
+        downloadSearchText(download).includes(needle);
       const matchesFilter =
         filter === "all" ||
         (filter === "active" && ACTIVE_STATUSES.has(download.status)) ||
