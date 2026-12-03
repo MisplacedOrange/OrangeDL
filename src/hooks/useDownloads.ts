@@ -385,7 +385,10 @@ export function useDownloads(pushToast: PushToast) {
   const deleteDownload = useCallback(
     async (id: string) => {
       await orangeApi.deleteDownload(id);
-      setDownloads((current) => current.filter((download) => download.id !== id));
+      setDownloads((current) => {
+        if (!current.some((download) => download.id === id)) return current;
+        return current.filter((download) => download.id !== id);
+      });
       pushToast({ title: "Removed", kind: "success" });
     },
     [pushToast],
