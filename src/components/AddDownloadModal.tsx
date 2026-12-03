@@ -231,8 +231,9 @@ export function AddDownloadModal({
       return;
     }
 
-    if (!isMulti && checksum.trim() && !/^[a-f0-9]{64}$/i.test(checksum.trim())) {
-      setError("SHA256 checksums must be exactly 64 hexadecimal characters.");
+    const checksumSha256 = checksum.trim().toLowerCase();
+    if (checksumSha256 && !/^[0-9a-f]{64}$/.test(checksumSha256)) {
+      setError("SHA-256 checksum must be 64 hexadecimal characters.");
       return;
     }
 
@@ -243,7 +244,7 @@ export function AddDownloadModal({
         fileName: !isMulti && fileName.trim() ? fileName.trim() : null,
         directory: directory.trim() || null,
         speedLimitBps,
-        checksumSha256: !isMulti && checksum.trim() ? checksum.trim() : null,
+        checksumSha256: !isMulti && checksumSha256 ? checksumSha256 : null,
       }));
       await onSubmit(requests);
       setUrlText("");
@@ -391,6 +392,18 @@ export function AddDownloadModal({
                 className="field-input h-12 text-sm"
                 placeholder={defaultSpeedLimitBps ? `Default ${(defaultSpeedLimitBps / 1024 / 1024).toFixed(1)}` : "Unlimited"}
                 aria-label="Speed limit in megabytes per second"
+              />
+            </label>
+
+            <label className="col-span-2 block">
+              <span className="field-label">SHA-256 checksum (optional)</span>
+              <input
+                value={checksum}
+                onChange={(event) => setChecksum(event.target.value)}
+                className="field-input h-12 font-mono text-xs"
+                placeholder="Verify completed bytes against a 64-character hash"
+                aria-label="Expected SHA-256 checksum"
+                spellCheck={false}
               />
             </label>
           </div>
