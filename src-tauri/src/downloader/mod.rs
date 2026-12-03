@@ -644,7 +644,7 @@ impl DownloadManager {
         let supports_range = headers
             .get(ACCEPT_RANGES)
             .and_then(|v| v.to_str().ok())
-            .map(|v| v.trim() != "none")
+            .map(|v| v.trim().eq_ignore_ascii_case("bytes"))
             .unwrap_or(false);
 
         let etag = headers
