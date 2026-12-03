@@ -174,8 +174,14 @@ function downloadSourceName(download: Download): string {
   const cached = sourceNameCache.get(download);
   if (cached !== undefined) return cached;
 
-  const name = sourceName(download.url);
-  sourceNameCache.set(download, name);
+  let name = "Unknown source";
+  try {
+    name = new URL(url).hostname.replace(/^www\./, "").toLowerCase() || name;
+  } catch {
+    // Keep the fallback for malformed persisted URLs.
+  }
+  if (sourceNameCache.size >= 4096) sourceNameCache.clear();
+  sourceNameCache.set(url, name);
   return name;
 }
 
