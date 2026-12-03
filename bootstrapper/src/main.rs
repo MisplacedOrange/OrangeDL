@@ -480,7 +480,7 @@ fn download_single(client: &Client, asset: &ReleaseAsset, destination: &Path) ->
     let mut file = File::create(&partial_destination)
         .with_context(|| format!("failed to create {}", partial_destination.display()))?;
 
-    let mut buffer = [0_u8; 32 * 1024];
+    let mut buffer = [0_u8; 128 * 1024];
     let mut downloaded = 0_u64;
     let mut last_report = Instant::now();
 
