@@ -58,7 +58,7 @@ function exportSettings(settings: AppSettings) {
   link.href = href;
   link.download = "orangedl-settings.json";
   link.click();
-  URL.revokeObjectURL(href);
+  window.setTimeout(() => URL.revokeObjectURL(href), 0);
 }
 
 export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPageProps) {
