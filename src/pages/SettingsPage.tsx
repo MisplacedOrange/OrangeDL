@@ -46,6 +46,59 @@ function exportSettings(settings: AppSettings) {
   URL.revokeObjectURL(href);
 }
 
+function booleanOr(value: unknown, fallback: boolean): boolean {
+  return typeof value === "boolean" ? value : fallback;
+}
+
+function stringOr(value: unknown, fallback: string): string {
+  return typeof value === "string" ? value : fallback;
+}
+
+function positiveNumberOrNull(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
+}
+
+function positiveIntegerOr(value: unknown, fallback: number): number {
+  return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : fallback;
+}
+
+function themeOr(value: unknown, fallback: string): string {
+  return typeof value === "string" && THEMES.some((theme) => theme.id === value) ? value : fallback;
+}
+
+function importedSettings(parsed: unknown, current: AppSettings): AppSettings {
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("settings file must contain one JSON object");
+  }
+
+  const read = (key: string): unknown => Reflect.get(parsed, key);
+  return {
+    defaultDownloadDirectory: stringOr(read("defaultDownloadDirectory"), current.defaultDownloadDirectory),
+    defaultSpeedLimitBps: positiveNumberOrNull(read("defaultSpeedLimitBps")),
+    globalSpeedLimitBps: positiveNumberOrNull(read("globalSpeedLimitBps")),
+    maxConcurrentDownloads: positiveIntegerOr(read("maxConcurrentDownloads"), current.maxConcurrentDownloads),
+    autoResumeInterruptedDownloads: booleanOr(
+      read("autoResumeInterruptedDownloads"),
+      current.autoResumeInterruptedDownloads,
+    ),
+    closeToTray: booleanOr(read("closeToTray"), current.closeToTray),
+    notificationsEnabled: booleanOr(read("notificationsEnabled"), current.notificationsEnabled),
+    notificationSound: booleanOr(read("notificationSound"), current.notificationSound),
+    backgroundUpdateNotifications: booleanOr(
+      read("backgroundUpdateNotifications"),
+      current.backgroundUpdateNotifications,
+    ),
+    autoOpenFolderOnCompletion: booleanOr(
+      read("autoOpenFolderOnCompletion"),
+      current.autoOpenFolderOnCompletion,
+    ),
+    historyRetentionDays: positiveNumberOrNull(read("historyRetentionDays")),
+    historyMaxRows: positiveNumberOrNull(read("historyMaxRows")),
+    firstRunCompleted: booleanOr(read("firstRunCompleted"), current.firstRunCompleted),
+    theme: themeOr(read("theme"), current.theme),
+  };
+}
+
 export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPageProps) {
   // --- State -----------------------------------------------------------------
 
@@ -147,25 +200,8 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
 
     setError("");
     try {
-      const parsed = JSON.parse(await file.text()) as Partial<AppSettings>;
-      await onSave({
-        defaultDownloadDirectory: parsed.defaultDownloadDirectory ?? settings.defaultDownloadDirectory,
-        defaultSpeedLimitBps: parsed.defaultSpeedLimitBps ?? null,
-        globalSpeedLimitBps: parsed.globalSpeedLimitBps ?? null,
-        maxConcurrentDownloads: parsed.maxConcurrentDownloads ?? settings.maxConcurrentDownloads,
-        autoResumeInterruptedDownloads: parsed.autoResumeInterruptedDownloads ?? settings.autoResumeInterruptedDownloads,
-        closeToTray: parsed.closeToTray ?? settings.closeToTray,
-        notificationsEnabled: parsed.notificationsEnabled ?? settings.notificationsEnabled,
-        notificationSound: parsed.notificationSound ?? settings.notificationSound,
-        backgroundUpdateNotifications:
-          parsed.backgroundUpdateNotifications ?? settings.backgroundUpdateNotifications,
-        autoOpenFolderOnCompletion:
-          parsed.autoOpenFolderOnCompletion ?? settings.autoOpenFolderOnCompletion,
-        historyRetentionDays: parsed.historyRetentionDays ?? null,
-        historyMaxRows: parsed.historyMaxRows ?? null,
-        firstRunCompleted: parsed.firstRunCompleted ?? settings.firstRunCompleted,
-        theme: parsed.theme ?? settings.theme,
-      });
+      const parsed: unknown = JSON.parse(await file.text());
+      await onSave(importedSettings(parsed, settings));
     } catch (importError) {
       setError(`Settings import failed: ${String(importError)}`);
     }
