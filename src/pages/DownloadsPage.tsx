@@ -407,7 +407,8 @@ export function DownloadsPage({
   useEffect(() => {
     if (!menuOpen) return;
     function handlePointerDown(event: MouseEvent) {
-      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
+      if (!(event.target instanceof Node)) return;
+      if (menuRef.current && !menuRef.current.contains(event.target)) {
         setMenuOpen(false);
       }
     }
