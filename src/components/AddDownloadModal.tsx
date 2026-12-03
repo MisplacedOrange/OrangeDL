@@ -156,7 +156,7 @@ export const AddDownloadModal = memo(function AddDownloadModal({
   // Preflight with debounce for single URL
   useEffect(() => {
     if (preflightTimer.current) clearTimeout(preflightTimer.current);
-    if (!singleUrl || !/^https?:\/\//i.test(singleUrl)) {
+    if (!open || !singleUrl || !/^https?:\/\//i.test(singleUrl)) {
       setPreflight(null);
       return;
     }
