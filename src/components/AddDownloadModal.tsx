@@ -60,6 +60,7 @@ export function AddDownloadModal({
   const [preflight, setPreflight] = useState<PreflightResult | null>(null);
   const [preflighting, setPreflighting] = useState(false);
   const preflightTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const preflightRequest = useRef(0);
 
   const urls = useMemo(() => extractUrls(urlText), [urlText]);
   const isMulti = urls.length > 1;
@@ -95,24 +96,26 @@ export function AddDownloadModal({
       setPreflight(null);
       return;
     }
+    const requestId = ++preflightRequest.current;
     preflightTimer.current = setTimeout(async () => {
       setPreflighting(true);
       try {
         const result = await orangeApi.preflightCheck(singleUrl);
+        if (preflightRequest.current !== requestId) return;
         setPreflight(result);
-        if (result.fileName && !fileName) {
-          setFileName(result.fileName);
+        if (result.fileName) {
+          setFileName((current) => current || result.fileName || "");
         }
       } catch {
-        setPreflight(null);
+        if (preflightRequest.current === requestId) setPreflight(null);
       } finally {
-        setPreflighting(false);
+        if (preflightRequest.current === requestId) setPreflighting(false);
       }
     }, 800);
     return () => {
       if (preflightTimer.current) clearTimeout(preflightTimer.current);
     };
-  }, [singleUrl]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [singleUrl]);
 
   const parsedName = useMemo(() => {
     if (!singleUrl) return "";
