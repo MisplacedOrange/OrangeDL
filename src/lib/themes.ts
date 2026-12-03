@@ -45,6 +45,7 @@ export const THEMES: ThemeDefinition[] = [
 ];
 
 const THEME_STORAGE_KEY = "orangedl-theme";
+let appliedTheme: string | null = null;
 
 function isKnownTheme(id: string): boolean {
   return THEMES.some((theme) => theme.id === id);
@@ -54,6 +55,8 @@ function isKnownTheme(id: string): boolean {
  *  the next launch can apply it before settings load (no flash). */
 export function applyTheme(id: string) {
   const theme = isKnownTheme(id) ? id : DEFAULT_THEME;
+  if (appliedTheme === theme) return;
+  appliedTheme = theme;
   document.documentElement.dataset.theme = theme;
   try {
     window.localStorage.setItem(THEME_STORAGE_KEY, theme);
@@ -70,6 +73,6 @@ export function applyStoredTheme() {
   } catch {
     stored = null;
   }
-  document.documentElement.dataset.theme =
-    stored && isKnownTheme(stored) ? stored : DEFAULT_THEME;
+  appliedTheme = stored && isKnownTheme(stored) ? stored : DEFAULT_THEME;
+  document.documentElement.dataset.theme = appliedTheme;
 }
