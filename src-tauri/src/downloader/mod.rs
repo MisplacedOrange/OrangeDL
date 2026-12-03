@@ -583,17 +583,15 @@ impl DownloadManager {
     }
 
     pub async fn clear_completed_downloads(&self) -> Result<Vec<String>> {
-        database::delete_downloads_by_status(&self.pool, DownloadStatus::Completed).await
+        clear_terminal_status(&self.pool, DownloadStatus::Completed).await
     }
 
     pub async fn clear_cancelled_downloads(&self) -> Result<Vec<String>> {
-        let downloads =
-            database::delete_downloads_by_status(&self.pool, DownloadStatus::Cancelled).await?;
-        Ok(downloads)
+        clear_terminal_status(&self.pool, DownloadStatus::Cancelled).await
     }
 
     pub async fn clear_failed_downloads(&self) -> Result<Vec<String>> {
-        database::delete_downloads_by_status(&self.pool, DownloadStatus::Failed).await
+        clear_terminal_status(&self.pool, DownloadStatus::Failed).await
     }
 
     pub async fn update_download_options(
@@ -1746,6 +1744,14 @@ async fn finalize_file(
     }
 
     Ok(())
+}
+
+async fn clear_terminal_status(pool: &SqlitePool, status: DownloadStatus) -> Result<Vec<String>> {
+    let rows = database::delete_downloads_by_status(pool, status).await?;
+    for (_, temp_path) in &rows {
+        remove_partial_files(Path::new(temp_path)).await;
+    }
+    Ok(rows.into_iter().map(|(id, _)| id).collect())
 }
 
 async fn effective_speed_limit(
