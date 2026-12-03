@@ -328,6 +328,77 @@ export function useDownloads(pushToast: PushToast) {
     [pushToast],
   );
 
+  const runBulkDownloadCommand = useCallback(
+    async (
+      ids: string[],
+      command: (id: string) => Promise<Download>,
+      actionLabel: string,
+    ) => {
+      const uniqueIds = [...new Set(ids)];
+      if (uniqueIds.length === 0) return;
+
+      const results = await Promise.allSettled(uniqueIds.map((id) => command(id)));
+      const updated: Download[] = [];
+      let failed = 0;
+      for (const result of results) {
+        if (result.status === "fulfilled") updated.push(result.value);
+        else failed++;
+      }
+
+      if (updated.length > 0) {
+        const byId = new Map(updated.map((download) => [download.id, download]));
+        setDownloads((current) =>
+          sortDownloads(current.map((download) => byId.get(download.id) ?? download)),
+        );
+      }
+
+      pushToast({
+        title: failed > 0
+          ? `${actionLabel}: ${updated.length} succeeded, ${failed} failed`
+          : `${actionLabel} ${updated.length} download${updated.length === 1 ? "" : "s"}`,
+        kind: failed > 0 ? "error" : "info",
+      });
+    },
+    [pushToast],
+  );
+
+  const pauseDownloads = useCallback(
+    (ids: string[]) => runBulkDownloadCommand(ids, orangeApi.pauseDownload, "Paused"),
+    [runBulkDownloadCommand],
+  );
+  const resumeDownloads = useCallback(
+    (ids: string[]) => runBulkDownloadCommand(ids, orangeApi.resumeDownload, "Resumed"),
+    [runBulkDownloadCommand],
+  );
+  const cancelDownloads = useCallback(
+    (ids: string[]) => runBulkDownloadCommand(ids, orangeApi.cancelDownload, "Cancelled"),
+    [runBulkDownloadCommand],
+  );
+
+  const deleteDownloads = useCallback(
+    async (ids: string[]) => {
+      const uniqueIds = [...new Set(ids)];
+      if (uniqueIds.length === 0) return;
+
+      const results = await Promise.allSettled(uniqueIds.map((id) => orangeApi.deleteDownload(id)));
+      const removed: string[] = [];
+      let failed = 0;
+      results.forEach((result, index) => {
+        if (result.status === "fulfilled") removed.push(uniqueIds[index]);
+        else failed++;
+      });
+
+      if (removed.length > 0) removeDownloads(removed);
+      pushToast({
+        title: failed > 0
+          ? `Removed ${removed.length}; ${failed} failed`
+          : `Removed ${removed.length} download${removed.length === 1 ? "" : "s"}`,
+        kind: failed > 0 ? "error" : "success",
+      });
+    },
+    [pushToast, removeDownloads],
+  );
+
   const pauseAll = useCallback(async () => {
     await orangeApi.pauseAllDownloads();
     await refresh();
@@ -466,6 +537,10 @@ export function useDownloads(pushToast: PushToast) {
     resumeDownload,
     cancelDownload,
     deleteDownload,
+    pauseDownloads,
+    resumeDownloads,
+    cancelDownloads,
+    deleteDownloads,
     openFile,
     revealInExplorer,
     moveDownload,

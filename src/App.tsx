@@ -28,6 +28,10 @@ export default function App() {
     resumeDownload,
     cancelDownload,
     deleteDownload,
+    pauseDownloads,
+    resumeDownloads,
+    cancelDownloads,
+    deleteDownloads,
     openFile,
     revealInExplorer,
     moveDownload,
@@ -198,6 +202,10 @@ export default function App() {
               onResumeDownload={handleResumeDownload}
               onCancelDownload={handleCancelDownload}
               onDeleteDownload={handleDeleteDownload}
+              onPauseDownloads={pauseDownloads}
+              onResumeDownloads={resumeDownloads}
+              onCancelDownloads={cancelDownloads}
+              onDeleteDownloads={deleteDownloads}
               onUpdateDownloadOptions={updateDownloadOptions}
               onVerifyDownloadChecksum={verifyDownloadChecksum}
               onOpenFile={openFile}
