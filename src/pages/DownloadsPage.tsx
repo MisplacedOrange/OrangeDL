@@ -273,6 +273,7 @@ export function DownloadsPage({
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
   const [dragActive, setDragActive] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [online, setOnline] = useState(() => navigator.onLine);
   const searchRef = useRef<HTMLInputElement>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
@@ -453,6 +454,12 @@ export function DownloadsPage({
       }
 
       if (isInput) return;
+      if (event.key === "?") {
+        event.preventDefault();
+        setShortcutsOpen(true);
+      } else if (event.key === "Escape") {
+        setShortcutsOpen(false);
+      }
     }
 
     window.addEventListener("keydown", handleKeyDown);
@@ -851,6 +858,23 @@ export function DownloadsPage({
           <div className="drag-overlay">Drop URL to add download</div>
         </div>
       ) : null}
+
+      {shortcutsOpen && (
+        <div className="modal-backdrop fixed inset-0 z-40 grid place-items-center px-4" onClick={() => setShortcutsOpen(false)}>
+          <div className="modal-panel w-full max-w-md animate-panel-in" role="dialog" aria-modal="true" aria-labelledby="shortcuts-title" onClick={(event) => event.stopPropagation()}>
+            <p className="modal-eyebrow">Keyboard</p>
+            <h2 id="shortcuts-title" className="modal-title">Shortcuts</h2>
+            <dl className="mt-4 space-y-2 text-sm">
+              <div className="flex justify-between gap-4"><dt>New download</dt><dd className="font-mono">Ctrl/⌘ N</dd></div>
+              <div className="flex justify-between gap-4"><dt>Search</dt><dd className="font-mono">Ctrl/⌘ F</dd></div>
+              <div className="flex justify-between gap-4"><dt>Settings</dt><dd className="font-mono">Ctrl/⌘ ,</dd></div>
+              <div className="flex justify-between gap-4"><dt>Close dialogs</dt><dd className="font-mono">Esc</dd></div>
+              <div className="flex justify-between gap-4"><dt>This help</dt><dd className="font-mono">?</dd></div>
+            </dl>
+            <button type="button" className="button-cta mt-5 w-full" onClick={() => setShortcutsOpen(false)}>Close</button>
+          </div>
+        </div>
+      )}
 
       <AddDownloadModal
         open={modalOpen}
