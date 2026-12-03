@@ -260,15 +260,19 @@ export function useDownloads(pushToast: PushToast) {
   const startDownloads = useCallback(
     async (requests: StartDownloadRequest[]) => {
       const results = await orangeApi.startDownloads(requests);
-      let added = 0;
-      let failed = 0;
-      for (const result of results) {
-        if (result.download) {
-          upsertDownload(result.download);
-          added++;
-        } else {
-          failed++;
-        }
+      const addedDownloads = results.flatMap((result) => (result.download ? [result.download] : []));
+      const added = addedDownloads.length;
+      const failed = results.length - added;
+      if (addedDownloads.length > 0) {
+        setDownloads((current) => {
+          const currentIds = new Set(current.map((download) => download.id));
+          const replacements = new Map(addedDownloads.map((download) => [download.id, download]));
+          const merged = current.map((download) => replacements.get(download.id) ?? download);
+          for (const download of addedDownloads) {
+            if (!currentIds.has(download.id)) merged.push(download);
+          }
+          return sortDownloads(merged);
+        });
       }
       if (added > 0) {
         pushToast({
@@ -280,7 +284,7 @@ export function useDownloads(pushToast: PushToast) {
         pushToast({ title: `${failed} download${failed === 1 ? "" : "s"} failed to add`, kind: "error" });
       }
     },
-    [pushToast, upsertDownload],
+    [pushToast],
   );
 
   const startVideoDownload = useCallback(
