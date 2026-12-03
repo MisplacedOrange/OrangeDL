@@ -160,7 +160,10 @@ export function useDownloads(pushToast: PushToast) {
 
   const removeDownloads = useCallback((ids: string[]) => {
     const idSet = new Set(ids);
-    setDownloads((current) => current.filter((d) => !idSet.has(d.id)));
+    setDownloads((current) => {
+      if (!current.some((download) => idSet.has(download.id))) return current;
+      return current.filter((download) => !idSet.has(download.id));
+    });
   }, []);
 
   const refresh = useCallback(async () => {
