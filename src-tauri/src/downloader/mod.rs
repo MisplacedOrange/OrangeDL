@@ -1347,8 +1347,8 @@ impl DownloadManager {
             return Ok(DownloadExit::Interrupted);
         }
 
-        let temp_path = PathBuf::from(&download.temp_path);
-        let destination = PathBuf::from(&download.destination);
+        let mut temp_path = PathBuf::from(&download.temp_path);
+        let mut destination = PathBuf::from(&download.destination);
         let download_url = Url::parse(&download.url)?;
         if validate_url {
             validate_download_url_nonblocking(&download_url).await?;
@@ -1501,7 +1501,36 @@ impl DownloadManager {
         {
             if let Some(name) = parse_content_disposition_filename(cd) {
                 let sanitized = sanitize_file_name(&name, id);
-                if sanitized != download.file_name {
+                if sanitized != download.file_name
+                    && downloaded_bytes == 0
+                    && !segmented_state_exists
+                {
+                    if let Some(parent) = destination.parent() {
+                        if let Ok(new_destination) =
+                            reserve_unique_destination(parent, &sanitized).await
+                        {
+                            let new_temp_path = part_path_for(&new_destination);
+                            let updated = database::update_download_paths(
+                                pool,
+                                id,
+                                &new_destination.to_string_lossy(),
+                                &new_temp_path.to_string_lossy(),
+                                new_destination
+                                    .file_name()
+                                    .and_then(|value| value.to_str())
+                                    .unwrap_or(&sanitized),
+                            )
+                            .await;
+                            if updated.is_ok() {
+                                release_destination_claim(&temp_path).await;
+                                destination = new_destination;
+                                temp_path = new_temp_path;
+                            } else {
+                                release_destination_claim(&new_temp_path).await;
+                            }
+                        }
+                    }
+                } else if sanitized != download.file_name {
                     let _ = database::update_download_filename(pool, id, &sanitized).await;
                 }
             }
