@@ -1206,12 +1206,10 @@
   padding: 0;
 }
 
-.modal-warning {
-  border: 1px solid color-mix(in srgb, var(--color-warning, #d97706) 45%, transparent);
-  border-radius: var(--radius-control);
-  background: color-mix(in srgb, var(--color-warning, #d97706) 12%, transparent);
-  color: var(--color-text-primary);
-  padding: 8px 10px;
-  font-size: 12px;
-  font-weight: 700;
-}
+.file-kind--video { background: #8b5cf6; }
+.file-kind--audio { background: #ec4899; }
+.file-kind--image { background: #06b6d4; }
+.file-kind--archive { background: #f59e0b; }
+.file-kind--document { background: #3b82f6; }
+.file-kind--program { background: #22c55e; }
+.file-kind--other { background: var(--color-text-muted); }
