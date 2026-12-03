@@ -20,7 +20,7 @@ import { formatBytes, formatSpeed } from "../lib/format";
 
 const filenameCollator = new Intl.Collator(undefined, { sensitivity: "base" });
 const createdAtMillisCache = new Map<string, number>();
-const sourceNameCache = new WeakMap<Download, string>();
+const sourceNameCache = new Map<string, string>();
 
 function createdAtMillis(download: Download): number {
   const cached = createdAtMillisCache.get(download.id);
@@ -128,19 +128,17 @@ function storedPinnedIds(): Set<string> {
 }
 
 function sourceName(url: string): string {
-  try {
-    return new URL(url).hostname.replace(/^www\./, "").toLowerCase() || "Unknown source";
-  } catch {
-    return "Unknown source";
-  }
-}
-
-function downloadSourceName(download: Download): string {
-  const cached = sourceNameCache.get(download);
+  const cached = sourceNameCache.get(url);
   if (cached !== undefined) return cached;
 
-  const name = sourceName(download.url);
-  sourceNameCache.set(download, name);
+  let name = "Unknown source";
+  try {
+    name = new URL(url).hostname.replace(/^www\./, "").toLowerCase() || name;
+  } catch {
+    // Keep the fallback for malformed persisted URLs.
+  }
+  if (sourceNameCache.size >= 4096) sourceNameCache.clear();
+  sourceNameCache.set(url, name);
   return name;
 }
 
@@ -337,7 +335,7 @@ export function DownloadsPage({
         filter === "all" ||
         (filter === "active" && ["queued", "downloading", "paused"].includes(download.status)) ||
         download.status === filter;
-      const matchesSource = activeSource === "all" || downloadSourceName(download) === activeSource;
+      const matchesSource = activeSource === "all" || sourceName(download.url) === activeSource;
       return matchesSearch && matchesFilter && matchesSource;
     });
     return [...matches].sort((a, b) => {
