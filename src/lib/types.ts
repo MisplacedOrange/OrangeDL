@@ -59,6 +59,12 @@ export interface StartDownloadRequest {
   checksumSha256?: string | null;
 }
 
+export interface BatchStartDownloadResult {
+  url: string;
+  download: Download | null;
+  error: string | null;
+}
+
 export interface UpdateDownloadOptionsRequest {
   id: string;
   speedLimitBps?: number | null;

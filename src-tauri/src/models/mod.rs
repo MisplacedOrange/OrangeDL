@@ -95,6 +95,14 @@ pub struct AppSettings {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct BatchStartDownloadResult {
+    pub url: String,
+    pub download: Option<Download>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct UpdateDownloadOptionsRequest {
     pub id: String,
     #[serde(default)]

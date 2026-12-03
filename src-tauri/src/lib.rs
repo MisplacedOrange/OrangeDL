@@ -161,6 +161,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::start_download,
+            commands::start_downloads,
             commands::pause_download,
             commands::resume_download,
             commands::prioritize_download,
