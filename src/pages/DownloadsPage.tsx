@@ -289,6 +289,24 @@ export function DownloadsPage({
     [downloads],
   );
 
+  const speedHistoryRef = useRef<{ source: Download[]; values: number[] }>({
+    source: downloads,
+    values: [],
+  });
+  if (speedHistoryRef.current.source !== downloads) {
+    const values = [...speedHistoryRef.current.values, totalSpeed].slice(-60);
+    speedHistoryRef.current = { source: downloads, values };
+  }
+  const speedHistory = speedHistoryRef.current.values;
+  const speedPeak = Math.max(...speedHistory, 1);
+  const speedPoints = speedHistory
+    .map((value, index) => {
+      const x = (index / Math.max(speedHistory.length - 1, 1)) * 116 + 2;
+      const y = 26 - (value / speedPeak) * 22;
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(" ");
+
   const aggregateProgress = useMemo(() => {
     let downloadedBytes = 0;
     let totalBytes = 0;
@@ -819,6 +837,11 @@ export function DownloadsPage({
         <div className="flex items-center gap-2">
           <span className="statusbar-label">Total speed</span>
           <span className="speed-pill">{formatSpeed(totalSpeed)}</span>
+          {speedHistory.length > 1 ? (
+            <svg className="speed-sparkline" viewBox="0 0 120 28" role="img" aria-label={`Recent total speed, peak ${formatSpeed(speedPeak)}`}>
+              <polyline points={speedPoints} />
+            </svg>
+          ) : null}
         </div>
         {summary.active > 0 && aggregateProgress.percent != null ? (
           <div
