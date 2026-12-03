@@ -407,6 +407,16 @@ impl DownloadManager {
         let parsed_url = Url::parse(request.url.trim())?;
         validate_download_url_nonblocking(&parsed_url).await?;
 
+        let normalized_url = parsed_url.to_string();
+        if let Some(existing) =
+            database::find_active_download_by_url(&self.pool, &normalized_url).await?
+        {
+            return Err(DownloadError::Config(format!(
+                "already downloading {} as {}",
+                normalized_url, existing.file_name
+            )));
+        }
+
         let id = Uuid::new_v4().to_string();
         let settings = self.app_settings().await?;
         let directory = prepare_download_directory(
@@ -428,7 +438,7 @@ impl DownloadManager {
 
         let download = Download::new(
             id.clone(),
-            parsed_url.to_string(),
+            normalized_url,
             destination
                 .file_name()
                 .and_then(|value| value.to_str())

@@ -226,6 +226,28 @@ pub async fn list_downloads(pool: &SqlitePool) -> Result<Vec<Download>> {
     Ok(rows)
 }
 
+pub async fn find_active_download_by_url(pool: &SqlitePool, url: &str) -> Result<Option<Download>> {
+    let row = sqlx::query(
+        r#"
+        SELECT id, url, file_name, destination, temp_path, total_bytes, downloaded_bytes,
+               status, speed_bps, error, created_at, updated_at, speed_limit_bps,
+               COALESCE(retry_count, 0) as retry_count,
+               COALESCE(max_retries, 3) as max_retries,
+               checksum_sha256
+        FROM downloads
+        WHERE url = ? AND status IN ('queued', 'downloading', 'paused')
+        ORDER BY created_at DESC
+        LIMIT 1
+        "#,
+    )
+    .bind(url)
+    .try_map(download_from_row)
+    .fetch_optional(pool)
+    .await?;
+
+    Ok(row)
+}
+
 pub async fn get_download(pool: &SqlitePool, id: &str) -> Result<Option<Download>> {
     let row = sqlx::query(
         r#"
