@@ -2533,9 +2533,10 @@ fn truncate_file_name_preserving_extension(name: &str, max_chars: usize) -> Stri
 }
 
 fn split_preserved_extension(name: &str) -> (&str, &str) {
-    let lowercase = name.to_ascii_lowercase();
     for extension in COMPOUND_EXTENSIONS {
-        if lowercase.ends_with(extension) && name.len() > extension.len() {
+        if name.len() > extension.len()
+            && name[name.len() - extension.len()..].eq_ignore_ascii_case(extension)
+        {
             let split_at = name.len() - extension.len();
             let stem = &name[..split_at];
             if !stem
