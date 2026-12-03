@@ -67,7 +67,7 @@ export function AddDownloadModal({
   const [fileName, setFileName] = useState("");
   const [directory, setDirectory] = useState(defaultDirectory);
   const [speedLimit, setSpeedLimit] = useState("");
-  const [startPaused, setStartPaused] = useState(false);
+  const [checksum, setChecksum] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [preflight, setPreflight] = useState<PreflightResult | null>(null);
@@ -104,7 +104,7 @@ export function AddDownloadModal({
       setFileName("");
       setDirectory(defaultDirectory);
       setSpeedLimit("");
-      setStartPaused(false);
+      setChecksum("");
       setError("");
       setPreflight(null);
     }
@@ -199,14 +199,14 @@ export function AddDownloadModal({
         fileName: !isMulti && fileName.trim() ? fileName.trim() : null,
         directory: directory.trim() || null,
         speedLimitBps,
-        startPaused,
+        checksumSha256: !isMulti && checksum.trim() ? checksum.trim() : null,
       }));
       await onSubmit(requests);
       setUrlText("");
       setFileName("");
       setDirectory(defaultDirectory);
       setSpeedLimit("");
-      setStartPaused(false);
+      setChecksum("");
       onClose();
     } catch (submitError) {
       setError(String(submitError));
@@ -315,6 +315,19 @@ export function AddDownloadModal({
               />
             </label>
           </div>
+        )}
+
+        {!isMulti && (
+          <label className="mt-4 block">
+            <span className="field-label">Expected SHA256</span>
+            <input
+              value={checksum}
+              onChange={(event) => setChecksum(event.target.value)}
+              className="field-input h-12 font-mono text-sm"
+              placeholder="Optional integrity hash"
+              aria-label="Expected SHA256 checksum"
+            />
+          </label>
         )}
 
         {/* Save-to folder */}

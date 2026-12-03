@@ -442,8 +442,8 @@ impl DownloadManager {
                 .or(settings.default_speed_limit_bps),
         );
 
-        if request.start_paused.unwrap_or(false) {
-            download.status = DownloadStatus::Paused;
+        if let Some(checksum) = request.checksum_sha256.as_deref() {
+            download.checksum_sha256 = Some(normalize_sha256(checksum)?);
         }
 
         if let Err(error) = database::insert_download(&self.pool, &download).await {
