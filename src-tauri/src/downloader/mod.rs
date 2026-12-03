@@ -1013,17 +1013,15 @@ impl DownloadManager {
                     let id = id.clone();
                     let tx = tx.clone();
                     async move {
-                        if let Ok(Some(download)) = database::update_progress(
+                        let _ = publish_progress(
                             &pool,
                             &id,
                             prog.downloaded_bytes,
                             prog.total_bytes,
                             prog.speed_bps,
+                            &tx,
                         )
-                        .await
-                        {
-                            publish_progress_sample(&tx, download);
-                        }
+                        .await;
                     }
                 };
 
