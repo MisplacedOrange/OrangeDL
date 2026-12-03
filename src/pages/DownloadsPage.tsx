@@ -19,6 +19,7 @@ import type {
 import { formatBytes, formatSpeed } from "../lib/format";
 
 const filenameCollator = new Intl.Collator(undefined, { sensitivity: "base" });
+const ACTIVE_STATUSES: ReadonlySet<Download["status"]> = new Set(["queued", "downloading", "paused"]);
 const createdAtMillisCache = new Map<string, number>();
 const sourceNameCache = new WeakMap<Download, string>();
 
@@ -294,7 +295,7 @@ export function DownloadsPage({
     let totalBytes = 0;
     let unknownSizeCount = 0;
     for (const download of downloads) {
-      if (!["queued", "downloading", "paused"].includes(download.status)) continue;
+      if (!ACTIVE_STATUSES.has(download.status)) continue;
       if (download.totalBytes && download.totalBytes > 0) {
         totalBytes += download.totalBytes;
         downloadedBytes += Math.min(download.downloadedBytes, download.totalBytes);
@@ -335,7 +336,7 @@ export function DownloadsPage({
         download.url.toLowerCase().includes(needle);
       const matchesFilter =
         filter === "all" ||
-        (filter === "active" && ["queued", "downloading", "paused"].includes(download.status)) ||
+        (filter === "active" && ACTIVE_STATUSES.has(download.status)) ||
         download.status === filter;
       const matchesSource = activeSource === "all" || downloadSourceName(download) === activeSource;
       return matchesSearch && matchesFilter && matchesSource;
@@ -367,7 +368,7 @@ export function DownloadsPage({
     let completed = 0;
     let failed = 0;
     for (const download of downloads) {
-      if (["queued", "downloading", "paused"].includes(download.status)) active += 1;
+      if (ACTIVE_STATUSES.has(download.status)) active += 1;
       if (download.status === "completed") completed += 1;
       if (download.status === "failed") failed += 1;
     }
