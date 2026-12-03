@@ -50,6 +50,7 @@ export const DownloadCard = memo(function DownloadCard({
   const [internalExpanded, setInternalExpanded] = useState(false);
   const expanded = controlledExpanded ?? internalExpanded;
   const [copied, setCopied] = useState(false);
+  const [copiedPath, setCopiedPath] = useState(false);
   const [copiedError, setCopiedError] = useState(false);
   const [speedDraft, setSpeedDraft] = useState(
     download.speedLimitBps ? String(download.speedLimitBps / 1024 / 1024) : "",
@@ -80,6 +81,13 @@ export const DownloadCard = memo(function DownloadCard({
     void navigator.clipboard.writeText(download.url).then(() => {
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
+    });
+  }
+
+  function copyDestination() {
+    void navigator.clipboard.writeText(download.destination).then(() => {
+      setCopiedPath(true);
+      setTimeout(() => setCopiedPath(false), 1500);
     });
   }
 
@@ -446,6 +454,9 @@ export const DownloadCard = memo(function DownloadCard({
             )}
             <button type="button" className="detail-action" onClick={copyUrl}>
               {copied ? "Copied!" : "Copy URL"}
+            </button>
+            <button type="button" className="detail-action" onClick={copyDestination}>
+              {copiedPath ? "Copied!" : "Copy path"}
             </button>
             {download.error ? (
               <button type="button" className="detail-action" onClick={copyError}>
