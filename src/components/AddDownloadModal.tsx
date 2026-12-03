@@ -64,6 +64,10 @@ export function AddDownloadModal({
   const urls = useMemo(() => extractUrls(urlText), [urlText]);
   const isMulti = urls.length > 1;
   const singleUrl = urls.length === 1 ? urls[0] : null;
+  const singleUrlIsVideo = useMemo(
+    () => (singleUrl ? isVideoUrl(singleUrl) : false),
+    [singleUrl],
+  );
 
   // Auto-detect clipboard URL when modal opens
   useEffect(() => {
@@ -222,7 +226,7 @@ export function AddDownloadModal({
         </label>
 
         {/* Video URL banner */}
-        {singleUrl && isVideoUrl(singleUrl) && onVideoUrl && (
+        {singleUrl && singleUrlIsVideo && onVideoUrl && (
           <div className="mt-2 flex items-center gap-3 rounded-lg border border-accent/30 bg-accent/10 px-3 py-2">
             <span className="text-sm">Video URL detected</span>
             <button
@@ -236,7 +240,7 @@ export function AddDownloadModal({
         )}
 
         {/* Preflight hint */}
-        {singleUrl && !isVideoUrl(singleUrl) && (
+        {singleUrl && !singleUrlIsVideo && (
           <div className="modal-hint mt-2 min-h-[18px]">
             {preflighting && <span>Checking server…</span>}
             {!preflighting && preflight && (
