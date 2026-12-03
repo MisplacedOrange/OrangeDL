@@ -10,6 +10,7 @@ use crate::models::{
     StartVideoDownloadRequest, UpdateCheckResult, UpdateDownloadOptionsRequest,
 };
 use futures_util::StreamExt;
+use parking_lot::RwLock;
 use reqwest::header::HeaderMap;
 use reqwest::header::{
     ACCEPT_RANGES, CONTENT_DISPOSITION, CONTENT_ENCODING, CONTENT_LENGTH, CONTENT_RANGE,
@@ -22,7 +23,7 @@ use std::collections::HashMap;
 use std::net::{IpAddr, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
 use tokio::fs::OpenOptions;
@@ -183,7 +184,7 @@ struct TaskCleanup {
 
 impl Drop for TaskCleanup {
     fn drop(&mut self) {
-        self.tasks.write().unwrap().remove(&self.id);
+        self.tasks.write().remove(&self.id);
         self.notify.notify_one();
     }
 }
@@ -323,13 +324,12 @@ impl DownloadManager {
     }
 
     pub fn active_count(&self) -> usize {
-        self.tasks.read().unwrap().len()
+        self.tasks.read().len()
     }
 
     fn running_control(&self, id: &str) -> Option<(CancellationToken, Arc<AtomicU8>)> {
         self.tasks
             .read()
-            .unwrap()
             .get(id)
             .map(|running| (running.token.clone(), Arc::clone(&running.intent)))
     }
@@ -494,7 +494,7 @@ impl DownloadManager {
     }
 
     pub async fn resume_download(&self, id: &str) -> Result<Download> {
-        if self.tasks.read().unwrap().contains_key(id) {
+        if self.tasks.read().contains_key(id) {
             return Err(DownloadError::AlreadyRunning);
         }
 
@@ -541,7 +541,7 @@ impl DownloadManager {
             .await?
             .ok_or(DownloadError::NotFound)?;
 
-        if self.tasks.read().unwrap().contains_key(id) {
+        if self.tasks.read().contains_key(id) {
             return Err(DownloadError::InvalidState(download.status));
         }
 
@@ -561,7 +561,7 @@ impl DownloadManager {
     }
 
     pub async fn pause_all_downloads(&self) -> Result<Vec<String>> {
-        for running in self.tasks.read().unwrap().values() {
+        for running in self.tasks.read().values() {
             running.intent.store(INTENT_PAUSE, Ordering::SeqCst);
             running.token.cancel();
         }
@@ -828,7 +828,7 @@ impl DownloadManager {
     }
 
     pub async fn graceful_shutdown(&self) {
-        for running in self.tasks.read().unwrap().values() {
+        for running in self.tasks.read().values() {
             running.intent.store(INTENT_PAUSE, Ordering::SeqCst);
             running.token.cancel();
         }
@@ -895,14 +895,14 @@ impl DownloadManager {
     }
 
     pub fn spawn_queued_download(&self, id: String) {
-        if self.tasks.read().unwrap().contains_key(&id) {
+        if self.tasks.read().contains_key(&id) {
             return;
         }
 
         let token = CancellationToken::new();
         let intent = Arc::new(AtomicU8::new(INTENT_NONE));
 
-        self.tasks.write().unwrap().insert(
+        self.tasks.write().insert(
             id.clone(),
             RunningDownload {
                 token: token.clone(),
