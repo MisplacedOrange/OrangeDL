@@ -54,6 +54,10 @@ interface DownloadsPageProps {
   onResumeDownload: (id: string) => void;
   onCancelDownload: (id: string) => void;
   onDeleteDownload: (id: string) => void;
+  onPauseDownloads: (ids: string[]) => Promise<void>;
+  onResumeDownloads: (ids: string[]) => Promise<void>;
+  onCancelDownloads: (ids: string[]) => Promise<void>;
+  onDeleteDownloads: (ids: string[]) => Promise<void>;
   onUpdateDownloadOptions: (request: UpdateDownloadOptionsRequest) => Promise<void>;
   onVerifyDownloadChecksum: (id: string, expectedSha256?: string | null) => Promise<ChecksumResult>;
   onOpenFile: (id: string) => void;
@@ -239,6 +243,10 @@ export function DownloadsPage({
   onResumeDownload,
   onCancelDownload,
   onDeleteDownload,
+  onPauseDownloads,
+  onResumeDownloads,
+  onCancelDownloads,
+  onDeleteDownloads,
   onUpdateDownloadOptions,
   onVerifyDownloadChecksum,
   onOpenFile,
@@ -270,6 +278,7 @@ export function DownloadsPage({
   const [source, setSource] = useState("all");
   const [compact, setCompact] = useState(storedCompactMode);
   const [pinnedIds, setPinnedIds] = useState<Set<string>>(storedPinnedIds);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
   const [dragActive, setDragActive] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -470,6 +479,41 @@ export function DownloadsPage({
     setModalOpen(true);
   }, []);
 
+  useEffect(() => {
+    const liveIds = new Set(downloads.map((download) => download.id));
+    setSelectedIds((current) => {
+      const next = new Set([...current].filter((id) => liveIds.has(id)));
+      return next.size === current.size ? current : next;
+    });
+  }, [downloads]);
+
+  const toggleSelected = useCallback((id: string) => {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  const clearSelection = useCallback(() => {
+    setSelectedIds((current) => (current.size === 0 ? current : new Set()));
+  }, []);
+
+  const runSelectionAction = useCallback(
+    (action: (ids: string[]) => Promise<void>) => {
+      const ids = [...selectedIds];
+      clearSelection();
+      void action(ids);
+    },
+    [selectedIds, clearSelection],
+  );
+
+  const selectedUrls = useMemo(
+    () => downloads.filter((download) => selectedIds.has(download.id)).map((download) => download.url),
+    [downloads, selectedIds],
+  );
+
   const togglePinned = useCallback((id: string) => {
     setPinnedIds((current) => {
       const next = new Set(current);
@@ -535,8 +579,10 @@ export function DownloadsPage({
         download={download}
         pinned={pinnedIds.has(download.id)}
         expanded={expandedIds.has(download.id)}
+        selected={selectedIds.has(download.id)}
         onTogglePinned={togglePinned}
         onToggleExpanded={toggleExpanded}
+        onToggleSelected={toggleSelected}
         onDownloadAgain={openWithUrl}
         onPause={onPauseDownload}
         onResume={onResumeDownload}
@@ -753,6 +799,32 @@ export function DownloadsPage({
           }}
         />
       </div>
+
+      {selectedIds.size > 0 ? (
+        <div className="selection-toolbar" role="toolbar" aria-label="Selected download actions">
+          <span>{selectedIds.size} selected</span>
+          <button type="button" onClick={() => runSelectionAction(onPauseDownloads)}>Pause</button>
+          <button type="button" onClick={() => runSelectionAction(onResumeDownloads)}>Resume</button>
+          <button type="button" onClick={() => runSelectionAction(onCancelDownloads)}>Cancel</button>
+          <button
+            type="button"
+            onClick={() => {
+              if (window.confirm(`Remove ${selectedIds.size} selected download${selectedIds.size === 1 ? "" : "s"} from history?`)) {
+                runSelectionAction(onDeleteDownloads);
+              }
+            }}
+          >
+            Remove
+          </button>
+          <button
+            type="button"
+            onClick={() => void navigator.clipboard.writeText(selectedUrls.join("\n"))}
+          >
+            Copy URLs
+          </button>
+          <button type="button" onClick={clearSelection}>Clear selection</button>
+        </div>
+      ) : null}
 
       {!online || loadError ? (
         <div className="download-state-strip" role="status">
