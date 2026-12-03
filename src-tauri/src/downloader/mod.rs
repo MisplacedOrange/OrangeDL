@@ -20,6 +20,7 @@ use reqwest::header::{
 use reqwest::{Client, StatusCode};
 use sha2::{Digest, Sha256};
 use sqlx::SqlitePool;
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::net::{IpAddr, ToSocketAddrs};
 use std::path::{Path, PathBuf};
@@ -2492,15 +2493,20 @@ fn collision_file_name(file_name: &str, index: usize) -> String {
         );
     }
 
-    let mut truncated_stem = stem
-        .chars()
-        .take(max_stem_chars)
-        .collect::<String>()
-        .trim_matches(|character| character == '.' || character == ' ')
-        .to_owned();
+    let mut truncated_stem = if stem.chars().count() > max_stem_chars {
+        Cow::Owned(
+            stem.chars()
+                .take(max_stem_chars)
+                .collect::<String>()
+                .trim_matches(|character| character == '.' || character == ' ')
+                .to_owned(),
+        )
+    } else {
+        Cow::Borrowed(stem.trim_matches(|character| character == '.' || character == ' '))
+    };
 
     if truncated_stem.is_empty() {
-        truncated_stem = "download".to_owned();
+        truncated_stem = Cow::Borrowed("download");
     }
 
     format!("{truncated_stem}{suffix}{extension}")
