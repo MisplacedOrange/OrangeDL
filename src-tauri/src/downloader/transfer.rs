@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::Instant;
 use tokio::fs::OpenOptions;
 use tokio::io::{AsyncSeekExt, AsyncWriteExt};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, Semaphore};
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
@@ -219,6 +219,7 @@ struct WorkerShared {
     next_chunk: AtomicUsize,
     progress: Arc<AtomicU64>,
     limiter: SharedRateLimiter,
+    connection_limiter: Arc<Semaphore>,
     state: Mutex<SegmentState>,
     worker_token: CancellationToken,
     if_range: Option<HeaderValue>,
@@ -252,6 +253,7 @@ pub(super) async fn download_segmented(
     control: &DownloadControl,
     progress: Arc<AtomicU64>,
     limit_bps: Arc<AtomicU64>,
+    connection_limiter: Arc<Semaphore>,
 ) -> Result<SegmentedExit> {
     let layout = SegmentLayout::new(total_bytes);
     let state_path = state_path_for(temp_path);
@@ -293,6 +295,7 @@ pub(super) async fn download_segmented(
         next_chunk: AtomicUsize::new(0),
         progress,
         limiter: SharedRateLimiter::new(limit_bps),
+        connection_limiter,
         state: Mutex::new(state),
         worker_token,
         if_range,
@@ -397,6 +400,11 @@ async fn download_chunk(
 ) -> Result<bool> {
     let (start, end) = shared.layout.chunk_range(index);
     let expected_len = end - start + 1;
+    let _connection_permit = shared
+        .connection_limiter
+        .acquire()
+        .await
+        .map_err(|_| DownloadError::Config("host connection limiter closed".to_owned()))?;
     let mut request = shared
         .client
         .get(shared.url.clone())
@@ -795,6 +803,7 @@ pub(super) mod tests {
             &control,
             Arc::clone(&progress),
             limit,
+            Arc::new(Semaphore::new(4)),
         )
         .await
         .unwrap();
@@ -897,6 +906,7 @@ pub(super) mod tests {
             &control,
             first_progress,
             Arc::new(AtomicU64::new(0)),
+            Arc::new(Semaphore::new(4)),
         )
         .await
         .unwrap();
@@ -917,6 +927,7 @@ pub(super) mod tests {
             &resumed_control,
             Arc::clone(&resumed_progress),
             Arc::new(AtomicU64::new(0)),
+            Arc::new(Semaphore::new(4)),
         )
         .await
         .unwrap();
