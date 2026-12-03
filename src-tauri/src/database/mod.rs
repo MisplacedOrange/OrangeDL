@@ -448,21 +448,20 @@ pub async fn delete_download(pool: &SqlitePool, id: &str) -> Result<()> {
 }
 
 pub async fn set_all_downloading_and_queued_to_paused(pool: &SqlitePool) -> Result<Vec<String>> {
-    let ids: Vec<String> =
-        sqlx::query_scalar("SELECT id FROM downloads WHERE status IN ('downloading', 'queued')")
-            .fetch_all(pool)
-            .await?;
-
-    if !ids.is_empty() {
-        sqlx::query(
-            "UPDATE downloads SET status = 'paused', speed_bps = 0, updated_at = ? WHERE status IN ('downloading', 'queued')",
-        )
-        .bind(now())
-        .execute(pool)
-        .await?;
-    }
-
-    Ok(ids)
+    sqlx::query_scalar(
+        r#"
+        UPDATE downloads
+        SET status = 'paused',
+            speed_bps = 0,
+            updated_at = ?
+        WHERE status IN ('downloading', 'queued')
+        RETURNING id
+        "#,
+    )
+    .bind(now())
+    .fetch_all(pool)
+    .await
+    .map_err(Into::into)
 }
 
 pub async fn set_all_paused_to_queued(pool: &SqlitePool) -> Result<Vec<String>> {
