@@ -477,7 +477,6 @@ impl DownloadManager {
 
     pub async fn start_download(&self, request: StartDownloadRequest) -> Result<Download> {
         let parsed_url = Url::parse(request.url.trim())?;
-        validate_download_url_nonblocking(&parsed_url).await?;
 
         let normalized_url = parsed_url.to_string();
         let id = Uuid::new_v4().to_string();
