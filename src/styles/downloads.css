@@ -285,7 +285,11 @@
 }
 
 .download-table-header {
+  position: sticky;
+  top: 0;
+  z-index: 3;
   height: 30px;
+  background: var(--color-client, var(--color-surface));
   border-bottom: var(--border-card) solid var(--color-border-strong);
   color: var(--color-text-secondary);
   font-size: 12px;
@@ -1203,17 +1207,20 @@
 }
 
 
-.speed-sparkline {
-  width: 72px;
-  height: 18px;
-  overflow: visible;
+.download-header-sort {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  text-align: left;
+  padding: 0;
+  cursor: pointer;
 }
 
-.speed-sparkline polyline {
-  fill: none;
-  stroke: var(--accent);
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  vector-effect: non-scaling-stroke;
+.download-header-sort:hover,
+.download-header-sort.active {
+  color: var(--color-text-primary);
 }
