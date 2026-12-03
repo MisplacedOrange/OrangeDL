@@ -310,6 +310,8 @@ export function DownloadsPage({
     };
   }, [downloads]);
 
+  const existingDownloadUrls = useMemo(() => downloads.map((download) => download.url), [downloads]);
+
   const sourceOptions = useMemo(() => {
     const counts = new Map<string, number>();
     for (const download of downloads) {
@@ -857,6 +859,7 @@ export function DownloadsPage({
         initialUrl={draftUrl}
         defaultDirectory={settings.defaultDownloadDirectory}
         defaultSpeedLimitBps={settings.defaultSpeedLimitBps}
+        existingUrls={existingDownloadUrls}
         onClose={() => setModalOpen(false)}
         onSubmit={onStartDownloads}
         onVideoUrl={(url) => {
