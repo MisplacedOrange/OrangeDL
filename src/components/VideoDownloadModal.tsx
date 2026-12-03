@@ -11,6 +11,7 @@ interface VideoDownloadModalProps {
   open: boolean;
   url: string;
   defaultDirectory?: string;
+  defaultQuality?: string;
   onClose: () => void;
   onSubmit: (request: StartVideoDownloadRequest) => Promise<void>;
 }
@@ -27,6 +28,7 @@ export function VideoDownloadModal({
   open,
   url,
   defaultDirectory = "",
+  defaultQuality = "best",
   onClose,
   onSubmit,
 }: VideoDownloadModalProps) {
@@ -38,7 +40,7 @@ export function VideoDownloadModal({
   const [fetching, setFetching] = useState(false);
   const [fetchError, setFetchError] = useState("");
 
-  const [quality, setQuality] = useState("best");
+  const [quality, setQuality] = useState(defaultQuality);
   const [directory, setDirectory] = useState(defaultDirectory);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
@@ -50,7 +52,7 @@ export function VideoDownloadModal({
     setFetchError("");
     setSubmitError("");
     setInstallError("");
-    setQuality("best");
+    setQuality(defaultQuality);
     setDirectory(defaultDirectory);
 
     orangeApi.checkYtdlp().then((status) => {
@@ -64,7 +66,7 @@ export function VideoDownloadModal({
           .finally(() => setFetching(false));
       }
     });
-  }, [open, url, defaultDirectory]);
+  }, [open, url, defaultDirectory, defaultQuality]);
 
   const handleInstall = useCallback(async () => {
     setInstalling(true);

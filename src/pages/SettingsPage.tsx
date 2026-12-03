@@ -7,6 +7,7 @@ import { formatSpeed } from "../lib/format";
 import { orangeApi } from "../lib/tauri";
 import { applyTheme, THEMES } from "../lib/themes";
 import type { AppSettings, UpdateCheckResult } from "../lib/types";
+import { VIDEO_QUALITY_OPTIONS } from "../lib/types";
 
 interface SettingsPageProps {
   settings: AppSettings;
@@ -69,6 +70,9 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
   const [historyMaxRows, setHistoryMaxRows] = useState(
     settings.historyMaxRows ? String(settings.historyMaxRows) : "",
   );
+  const [defaultVideoQuality, setDefaultVideoQuality] = useState(
+    settings.defaultVideoQuality ?? "best",
+  );
   const [theme, setTheme] = useState(settings.theme);
   const [saving, setSaving] = useState(false);
   const [checkingUpdates, setCheckingUpdates] = useState(false);
@@ -98,6 +102,7 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
     setAutoOpenFolder(settings.autoOpenFolderOnCompletion ?? false);
     setHistoryRetentionDays(settings.historyRetentionDays ? String(settings.historyRetentionDays) : "");
     setHistoryMaxRows(settings.historyMaxRows ? String(settings.historyMaxRows) : "");
+    setDefaultVideoQuality(settings.defaultVideoQuality ?? "best");
     setTheme(settings.theme);
   }, [settings]);
 
@@ -123,6 +128,7 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
       historyMaxRows: parsePositiveInt(historyMaxRows, "History max rows"),
       firstRunCompleted,
       theme,
+      defaultVideoQuality,
     };
   }
 
@@ -165,6 +171,7 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
         historyMaxRows: parsed.historyMaxRows ?? null,
         firstRunCompleted: parsed.firstRunCompleted ?? settings.firstRunCompleted,
         theme: parsed.theme ?? settings.theme,
+        defaultVideoQuality: parsed.defaultVideoQuality ?? settings.defaultVideoQuality,
       });
     } catch (importError) {
       setError(`Settings import failed: ${String(importError)}`);
@@ -196,6 +203,7 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
     setAutoOpenFolder(false);
     setHistoryRetentionDays("");
     setHistoryMaxRows("");
+    setDefaultVideoQuality("best");
   }
 
   // --- Render ----------------------------------------------------------------
@@ -268,6 +276,21 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
             </div>
             <small>The folder is created on save if it does not already exist.</small>
           </div>
+
+          <label className="settings-field">
+            <span>Default video quality</span>
+            <select
+              value={defaultVideoQuality}
+              onChange={(event) => setDefaultVideoQuality(event.target.value)}
+            >
+              {VIDEO_QUALITY_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+            <small>Used as the initial quality when adding a video download.</small>
+          </label>
 
           <label className="settings-field settings-field--checkbox">
             <input

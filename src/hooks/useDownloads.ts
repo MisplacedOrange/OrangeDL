@@ -53,6 +53,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   historyRetentionDays: null,
   historyMaxRows: null,
   firstRunCompleted: false,
+  defaultVideoQuality: "best",
   theme: "creamsicle",
 };
 

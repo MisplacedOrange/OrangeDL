@@ -87,6 +87,7 @@ export interface AppSettings {
   historyMaxRows: number | null;
   firstRunCompleted: boolean;
   theme: string;
+  defaultVideoQuality: string;
 }
 
 // --- Preflight & updates -----------------------------------------------------

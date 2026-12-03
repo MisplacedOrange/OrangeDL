@@ -868,6 +868,7 @@ export function DownloadsPage({
         open={videoModalOpen}
         url={videoModalUrl}
         defaultDirectory={settings.defaultDownloadDirectory}
+        defaultQuality={settings.defaultVideoQuality}
         onClose={() => setVideoModalOpen(false)}
         onSubmit={onStartVideoDownload}
       />

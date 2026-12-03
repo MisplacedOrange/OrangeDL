@@ -28,6 +28,7 @@ const KEY_HISTORY_RETENTION_DAYS: &str = "history_retention_days";
 const KEY_HISTORY_MAX_ROWS: &str = "history_max_rows";
 const KEY_FIRST_RUN_COMPLETED: &str = "first_run_completed";
 const KEY_THEME: &str = "theme";
+const KEY_DEFAULT_VIDEO_QUALITY: &str = "default_video_quality";
 
 pub const DEFAULT_THEME: &str = "creamsicle";
 
@@ -580,6 +581,16 @@ pub async fn get_app_settings(pool: &SqlitePool, app: &AppHandle) -> Result<AppS
             .filter(|value| !value.is_empty())
             .map(ToOwned::to_owned)
             .unwrap_or_else(|| DEFAULT_THEME.to_owned()),
+        default_video_quality: get(KEY_DEFAULT_VIDEO_QUALITY)
+            .map(str::trim)
+            .filter(|value| {
+                matches!(
+                    *value,
+                    "best" | "1080p" | "720p" | "480p" | "360p" | "audio"
+                )
+            })
+            .map(ToOwned::to_owned)
+            .unwrap_or_else(|| "best".to_owned()),
     })
 }
 
@@ -667,6 +678,18 @@ pub async fn set_first_run_completed(pool: &SqlitePool, value: bool) -> Result<(
 
 pub async fn set_theme(pool: &SqlitePool, theme: &str) -> Result<()> {
     set_setting(pool, KEY_THEME, theme).await
+}
+
+pub async fn set_default_video_quality(pool: &SqlitePool, quality: &str) -> Result<()> {
+    let quality = if matches!(
+        quality,
+        "best" | "1080p" | "720p" | "480p" | "360p" | "audio"
+    ) {
+        quality
+    } else {
+        "best"
+    };
+    set_setting(pool, KEY_DEFAULT_VIDEO_QUALITY, quality).await
 }
 
 pub async fn get_download_validators(

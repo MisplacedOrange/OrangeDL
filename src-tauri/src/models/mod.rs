@@ -83,6 +83,7 @@ pub struct AppSettings {
     pub history_max_rows: Option<u32>,
     pub first_run_completed: bool,
     pub theme: String,
+    pub default_video_quality: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

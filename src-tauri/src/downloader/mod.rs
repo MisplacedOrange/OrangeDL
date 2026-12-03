@@ -400,6 +400,7 @@ impl DownloadManager {
         database::set_history_max_rows(&self.pool, settings.history_max_rows).await?;
         database::set_first_run_completed(&self.pool, settings.first_run_completed).await?;
         database::set_theme(&self.pool, &settings.theme).await?;
+        database::set_default_video_quality(&self.pool, &settings.default_video_quality).await?;
         database::get_app_settings(&self.pool, &self.app).await
     }
 
