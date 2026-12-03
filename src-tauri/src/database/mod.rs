@@ -141,6 +141,20 @@ pub async fn migrate(pool: &SqlitePool) -> Result<()> {
             .await?;
     }
 
+    if applied_version < 4 {
+        // v4: support the descending history scan used by the initial queue load.
+        sqlx::query(
+            "CREATE INDEX IF NOT EXISTS idx_downloads_created_at_desc ON downloads(created_at DESC)",
+        )
+        .execute(pool)
+        .await?;
+
+        sqlx::query("INSERT INTO schema_migrations (version, applied_at) VALUES (4, ?)")
+            .bind(now())
+            .execute(pool)
+            .await?;
+    }
+
     Ok(())
 }
 
