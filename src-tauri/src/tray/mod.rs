@@ -5,11 +5,19 @@ use crate::AppState;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager};
+use tauri_plugin_opener::OpenerExt;
 
 pub fn create_tray(app: &AppHandle) -> tauri::Result<()> {
     let show = MenuItem::with_id(app, "show", "Show OrangeDL", true, None::<&str>)?;
     let sep1 = PredefinedMenuItem::separator(app)?;
     let add = MenuItem::with_id(app, "add_download", "Add download…", true, None::<&str>)?;
+    let open_downloads = MenuItem::with_id(
+        app,
+        "open_downloads",
+        "Open downloads folder",
+        true,
+        None::<&str>,
+    )?;
     let sep2 = PredefinedMenuItem::separator(app)?;
     let pause_all = MenuItem::with_id(app, "pause_all", "Pause all", true, None::<&str>)?;
     let resume_all = MenuItem::with_id(app, "resume_all", "Resume all", true, None::<&str>)?;
@@ -23,6 +31,7 @@ pub fn create_tray(app: &AppHandle) -> tauri::Result<()> {
             &show,
             &sep1,
             &add,
+            &open_downloads,
             &sep2,
             &pause_all,
             &resume_all,
@@ -41,6 +50,17 @@ pub fn create_tray(app: &AppHandle) -> tauri::Result<()> {
             "add_download" => {
                 show_main_window(app);
                 let _ = app.emit("tray-add-download", ());
+            }
+            "open_downloads" => {
+                let app_clone = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    let state = app_clone.state::<AppState>();
+                    if let Ok(settings) = state.manager.app_settings().await {
+                        let _ = app_clone
+                            .opener()
+                            .open_path(settings.default_download_directory, None::<&str>);
+                    }
+                });
             }
             "pause_all" => {
                 let app_clone = app.clone();
