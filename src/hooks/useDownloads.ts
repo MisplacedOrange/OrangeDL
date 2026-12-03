@@ -412,10 +412,17 @@ export function useDownloads(pushToast: PushToast) {
   );
 
   const pauseAll = useCallback(async () => {
-    await orangeApi.pauseAllDownloads();
-    await refresh();
+    const ids = await orangeApi.pauseAllDownloads();
+    const idSet = new Set(ids);
+    setDownloads((current) =>
+      current.map((download) =>
+        idSet.has(download.id)
+          ? { ...download, status: "paused", speedBps: 0, etaSeconds: null }
+          : download,
+      ),
+    );
     pushToast({ title: "All downloads paused", kind: "info" });
-  }, [pushToast, refresh]);
+  }, [pushToast]);
 
   const resumeAll = useCallback(async () => {
     await orangeApi.resumeAllDownloads();
