@@ -378,6 +378,7 @@ impl DownloadManager {
         .await?;
         database::set_max_concurrent_downloads(&self.pool, settings.max_concurrent_downloads)
             .await?;
+        database::set_default_max_retries(&self.pool, settings.default_max_retries).await?;
         self.notify.notify_one();
         database::set_auto_resume_interrupted(
             &self.pool,
@@ -452,9 +453,7 @@ impl DownloadManager {
                 .or(settings.default_speed_limit_bps),
         );
 
-        if let Some(checksum) = request.checksum_sha256.as_deref() {
-            download.checksum_sha256 = Some(normalize_sha256(checksum)?);
-        }
+        download.max_retries = settings.default_max_retries.max(1);
 
         if let Err(error) = database::insert_download(&self.pool, &download).await {
             release_destination_claim(&temp_path).await;

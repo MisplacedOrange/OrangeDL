@@ -63,8 +63,8 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
   const [autoOpenFolder, setAutoOpenFolder] = useState(
     settings.autoOpenFolderOnCompletion ?? false,
   );
-  const [organizeByType, setOrganizeByType] = useState(
-    settings.organizeDownloadsByType ?? false,
+  const [defaultMaxRetries, setDefaultMaxRetries] = useState(
+    String(settings.defaultMaxRetries ?? 3),
   );
   const [historyRetentionDays, setHistoryRetentionDays] = useState(
     settings.historyRetentionDays ? String(settings.historyRetentionDays) : "",
@@ -99,7 +99,7 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
     setNotificationSound(settings.notificationSound ?? false);
     setBackgroundUpdateNotifications(settings.backgroundUpdateNotifications ?? false);
     setAutoOpenFolder(settings.autoOpenFolderOnCompletion ?? false);
-    setOrganizeByType(settings.organizeDownloadsByType ?? false);
+    setDefaultMaxRetries(String(settings.defaultMaxRetries ?? 3));
     setHistoryRetentionDays(settings.historyRetentionDays ? String(settings.historyRetentionDays) : "");
     setHistoryMaxRows(settings.historyMaxRows ? String(settings.historyMaxRows) : "");
     setTheme(settings.theme);
@@ -116,8 +116,9 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
       defaultDownloadDirectory: directory.trim(),
       defaultSpeedLimitBps: parseMbps(defaultSpeedLimit),
       globalSpeedLimitBps: parseMbps(globalSpeedLimit),
-      maxConcurrentDownloads: parsePositiveInt(maxConcurrentDownloads, "Maximum concurrent downloads") ?? 3,
-      autoResumeInterruptedDownloads: autoResumeInterrupted,
+      maxConcurrentDownloads: settings.maxConcurrentDownloads,
+      defaultMaxRetries: parsePositiveInt(defaultMaxRetries, "Default retry count") ?? 3,
+      autoResumeInterruptedDownloads: settings.autoResumeInterruptedDownloads,
       closeToTray,
       notificationsEnabled,
       notificationSound,
@@ -158,6 +159,7 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
         defaultSpeedLimitBps: parsed.defaultSpeedLimitBps ?? null,
         globalSpeedLimitBps: parsed.globalSpeedLimitBps ?? null,
         maxConcurrentDownloads: parsed.maxConcurrentDownloads ?? settings.maxConcurrentDownloads,
+        defaultMaxRetries: parsed.defaultMaxRetries ?? settings.defaultMaxRetries,
         autoResumeInterruptedDownloads: parsed.autoResumeInterruptedDownloads ?? settings.autoResumeInterruptedDownloads,
         closeToTray: parsed.closeToTray ?? settings.closeToTray,
         notificationsEnabled: parsed.notificationsEnabled ?? settings.notificationsEnabled,
@@ -201,7 +203,7 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
     setNotificationSound(false);
     setBackgroundUpdateNotifications(false);
     setAutoOpenFolder(false);
-    setOrganizeByType(false);
+    setDefaultMaxRetries("3");
     setHistoryRetentionDays("");
     setHistoryMaxRows("");
   }
@@ -286,34 +288,14 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
             <span>Open containing folder when a download completes</span>
           </label>
 
-          <div className="settings-grid-two">
-            <label className="settings-field">
-              <span>Maximum concurrent downloads</span>
-              <input
-                value={maxConcurrentDownloads}
-                onChange={(event) => setMaxConcurrentDownloads(event.target.value)}
-                inputMode="numeric"
-                placeholder="3"
-              />
-            </label>
-          </div>
-
-          <label className="settings-field settings-field--checkbox">
+          <label className="settings-field">
+            <span>Default retry count</span>
             <input
-              type="checkbox"
-              checked={autoResumeInterrupted}
-              onChange={(event) => setAutoResumeInterrupted(event.target.checked)}
+              value={defaultMaxRetries}
+              onChange={(event) => setDefaultMaxRetries(event.target.value)}
+              inputMode="numeric"
+              placeholder="3"
             />
-            <span>Automatically resume interrupted downloads on startup</span>
-          </label>
-
-          <label className="settings-field settings-field--checkbox">
-            <input
-              type="checkbox"
-              checked={organizeByType}
-              onChange={(event) => setOrganizeByType(event.target.checked)}
-            />
-            <span>Sort new downloads into type folders</span>
           </label>
 
           <label className="settings-field settings-field--checkbox">
