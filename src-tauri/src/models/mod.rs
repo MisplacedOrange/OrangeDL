@@ -109,6 +109,8 @@ pub struct UpdateDownloadOptionsRequest {
     pub speed_limit_bps: Option<u64>,
     #[serde(default)]
     pub clear_speed_limit: bool,
+    #[serde(default)]
+    pub max_retries: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
