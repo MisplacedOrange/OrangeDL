@@ -55,6 +55,7 @@ export function AddDownloadModal({
   const [fileName, setFileName] = useState("");
   const [directory, setDirectory] = useState(defaultDirectory);
   const [speedLimit, setSpeedLimit] = useState("");
+  const [startPaused, setStartPaused] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [preflight, setPreflight] = useState<PreflightResult | null>(null);
@@ -83,6 +84,7 @@ export function AddDownloadModal({
       setFileName("");
       setDirectory(defaultDirectory);
       setSpeedLimit("");
+      setStartPaused(false);
       setError("");
       setPreflight(null);
     }
@@ -177,12 +179,14 @@ export function AddDownloadModal({
         fileName: !isMulti && fileName.trim() ? fileName.trim() : null,
         directory: directory.trim() || null,
         speedLimitBps,
+        startPaused,
       }));
       await onSubmit(requests);
       setUrlText("");
       setFileName("");
       setDirectory(defaultDirectory);
       setSpeedLimit("");
+      setStartPaused(false);
       onClose();
     } catch (submitError) {
       setError(String(submitError));
@@ -320,6 +324,15 @@ export function AddDownloadModal({
             />
           </div>
         )}
+
+        <label className="mt-4 flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={startPaused}
+            onChange={(event) => setStartPaused(event.target.checked)}
+          />
+          <span>Start paused</span>
+        </label>
 
         {error ? <div className="form-error">{error}</div> : null}
 

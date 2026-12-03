@@ -55,6 +55,7 @@ export interface StartDownloadRequest {
   fileName?: string | null;
   directory?: string | null;
   speedLimitBps?: number | null;
+  startPaused?: boolean;
 }
 
 export interface UpdateDownloadOptionsRequest {

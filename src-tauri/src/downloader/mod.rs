@@ -426,7 +426,7 @@ impl DownloadManager {
         let destination = reserve_unique_destination(&directory, &file_name).await?;
         let temp_path = part_path_for(&destination);
 
-        let download = Download::new(
+        let mut download = Download::new(
             id.clone(),
             parsed_url.to_string(),
             destination
@@ -441,6 +441,10 @@ impl DownloadManager {
                 .filter(|value| *value > 0)
                 .or(settings.default_speed_limit_bps),
         );
+
+        if request.start_paused.unwrap_or(false) {
+            download.status = DownloadStatus::Paused;
+        }
 
         if let Err(error) = database::insert_download(&self.pool, &download).await {
             release_destination_claim(&temp_path).await;
