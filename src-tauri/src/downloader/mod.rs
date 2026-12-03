@@ -22,8 +22,8 @@ use sqlx::SqlitePool;
 use std::collections::HashMap;
 use std::net::{IpAddr, ToSocketAddrs};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, AtomicU8, AtomicUsize, Ordering};
+use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
 use tokio::fs::OpenOptions;
@@ -46,6 +46,7 @@ type ProgressSender = mpsc::Sender<DownloadEvent>;
 const MAX_REDIRECTS: usize = 10;
 const MAX_IDLE_CONNECTIONS_PER_HOST: usize = 8;
 const PROGRESS_INTERVAL_MS: u64 = 750;
+static PROGRESS_PERSIST_COUNTER: AtomicUsize = AtomicUsize::new(0);
 const STALL_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_FILE_NAME_CHARS: usize = 180;
 const INTENT_NONE: u8 = 0;
@@ -1804,9 +1805,29 @@ async fn publish_progress(
     speed_bps: f64,
     progress_tx: &ProgressSender,
 ) -> Result<()> {
-    if let Some(progress) =
-        database::update_progress(pool, id, downloaded_bytes, total_bytes, speed_bps).await?
-    {
+    // UI samples are useful every PROGRESS_INTERVAL_MS, but SQLite only needs
+    // enough precision to resume after interruption. Persist one in four
+    // samples and keep the rest in memory, reducing routine progress writes by
+    // roughly 75%. Status transitions and completion still write immediately.
+    let persist = PROGRESS_PERSIST_COUNTER
+        .fetch_add(1, Ordering::Relaxed)
+        .is_multiple_of(4);
+    if persist {
+        if let Some(progress) =
+            database::update_progress(pool, id, downloaded_bytes, total_bytes, speed_bps).await?
+        {
+            publish_progress_sample(progress_tx, progress);
+        }
+    } else {
+        let progress = crate::models::DownloadProgress::new(
+            id.to_owned(),
+            total_bytes,
+            downloaded_bytes,
+            speed_bps,
+            database::estimate_eta(total_bytes, downloaded_bytes, speed_bps),
+            DownloadStatus::Downloading,
+            database::now(),
+        );
         publish_progress_sample(progress_tx, progress);
     }
 
