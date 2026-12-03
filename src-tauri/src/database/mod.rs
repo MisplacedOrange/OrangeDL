@@ -256,7 +256,7 @@ pub async fn get_next_queued(pool: &SqlitePool, limit: u32) -> Result<Vec<Downlo
                checksum_sha256
         FROM downloads
         WHERE status = 'queued'
-        ORDER BY created_at ASC
+        ORDER BY COALESCE(queued_at, created_at) ASC
         LIMIT ?
         "#,
     )
@@ -367,6 +367,34 @@ pub async fn update_progress(
     .await?;
 
     Ok(row)
+}
+
+pub async fn prioritize_download(pool: &SqlitePool, id: &str) -> Result<Option<Download>> {
+    let earliest = sqlx::query_scalar::<_, String>(
+        "SELECT COALESCE(queued_at, created_at) FROM downloads WHERE status = 'queued' ORDER BY COALESCE(queued_at, created_at) ASC LIMIT 1",
+    )
+    .fetch_optional(pool)
+    .await?;
+
+    let priority_timestamp = earliest
+        .and_then(|value| chrono::DateTime::parse_from_rfc3339(&value).ok())
+        .map(|value| (value - chrono::Duration::seconds(1)).to_rfc3339())
+        .unwrap_or_else(now);
+
+    sqlx::query(
+        r#"
+        UPDATE downloads
+        SET status = 'queued', queued_at = ?, updated_at = ?, error = NULL
+        WHERE id = ? AND status IN ('queued', 'paused', 'failed')
+        "#,
+    )
+    .bind(priority_timestamp)
+    .bind(now())
+    .bind(id)
+    .execute(pool)
+    .await?;
+
+    get_download(pool, id).await
 }
 
 pub async fn set_status(

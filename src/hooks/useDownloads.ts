@@ -310,6 +310,15 @@ export function useDownloads(pushToast: PushToast) {
     [pushToast, upsertDownload],
   );
 
+  const prioritizeDownload = useCallback(
+    async (id: string) => {
+      const download = await orangeApi.prioritizeDownload(id);
+      upsertDownload(download);
+      pushToast({ title: "Moved to front of queue", message: download.fileName, kind: "info" });
+    },
+    [pushToast, upsertDownload],
+  );
+
   const cancelDownload = useCallback(
     async (id: string) => {
       const download = await orangeApi.cancelDownload(id);
@@ -464,6 +473,7 @@ export function useDownloads(pushToast: PushToast) {
     startDownloads,
     pauseDownload,
     resumeDownload,
+    prioritizeDownload,
     cancelDownload,
     deleteDownload,
     openFile,
