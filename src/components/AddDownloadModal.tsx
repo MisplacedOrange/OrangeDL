@@ -221,6 +221,12 @@ export function AddDownloadModal({
           />
         </label>
 
+        {urls.some((url) => url.toLowerCase().startsWith("http://")) && (
+          <div className="modal-warning mt-2" role="note">
+            Plain HTTP URLs are not encrypted or integrity-protected.
+          </div>
+        )}
+
         {/* Video URL banner */}
         {singleUrl && isVideoUrl(singleUrl) && onVideoUrl && (
           <div className="mt-2 flex items-center gap-3 rounded-lg border border-accent/30 bg-accent/10 px-3 py-2">
