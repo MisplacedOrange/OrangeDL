@@ -518,11 +518,23 @@ export function DownloadsPage({
 
   // --- Render ----------------------------------------------------------------
 
-  const hasActive = downloads.some((d) => d.status === "downloading" || d.status === "queued");
-  const hasPaused = downloads.some((d) => d.status === "paused");
+  const statusPresence = useMemo(() => {
+    let active = false;
+    let paused = false;
+    let cancelled = false;
+    for (const download of downloads) {
+      if (download.status === "downloading" || download.status === "queued") active = true;
+      else if (download.status === "paused") paused = true;
+      else if (download.status === "cancelled") cancelled = true;
+      if (active && paused && cancelled) break;
+    }
+    return { active, paused, cancelled };
+  }, [downloads]);
+  const hasActive = statusPresence.active;
+  const hasPaused = statusPresence.paused;
   const hasFailed = summary.failed > 0;
   const hasCompleted = summary.completed > 0;
-  const hasCancelled = downloads.some((d) => d.status === "cancelled");
+  const hasCancelled = statusPresence.cancelled;
 
   function renderDownloadCard(download: Download) {
     return (
