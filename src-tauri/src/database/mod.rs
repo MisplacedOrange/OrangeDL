@@ -369,6 +369,16 @@ pub async fn update_progress(
     Ok(row)
 }
 
+pub async fn get_download_checksum(pool: &SqlitePool, id: &str) -> Result<Option<String>> {
+    let checksum = sqlx::query_scalar::<_, Option<String>>(
+        "SELECT checksum_sha256 FROM downloads WHERE id = ?",
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(checksum.flatten())
+}
+
 pub async fn set_status(
     pool: &SqlitePool,
     id: &str,
