@@ -262,6 +262,20 @@ export function AddDownloadModal({
             placeholder="https://example.com/file.zip"
             aria-label="Download URLs"
           />
+          <button
+            type="button"
+            className="secondary-button mt-2 h-8 px-3 text-xs"
+            onClick={async () => {
+              try {
+                const text = await navigator.clipboard.readText();
+                if (text.trim()) setUrlText((current) => (current.trim() ? `${current}\n${text}` : text));
+              } catch {
+                setError("Clipboard access is unavailable.");
+              }
+            }}
+          >
+            Paste clipboard
+          </button>
         </label>
 
         {/* Video URL banner */}
