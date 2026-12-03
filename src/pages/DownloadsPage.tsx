@@ -688,6 +688,20 @@ export function DownloadsPage({
                 </button>
                 <button
                   type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    exportFile(
+                      "orangedl-urls.txt",
+                      "text/plain",
+                      downloads.map((download) => download.url).join("\n"),
+                    );
+                  }}
+                >
+                  Export URL list
+                </button>
+                <button
+                  type="button"
                   role="menuitemcheckbox"
                   aria-checked={compact}
                   onClick={() => setCompact((value) => !value)}
