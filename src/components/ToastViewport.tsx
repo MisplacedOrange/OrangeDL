@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2025 MisplacedOrange
 // SPDX-License-Identifier: GPL-3.0-only
 
+import { memo } from "react";
 import { clsx } from "clsx";
 import type { Toast } from "../hooks/useToasts";
 
@@ -21,7 +22,7 @@ const labels = {
   info: "IN",
 };
 
-export function ToastViewport({ toasts, onDismiss }: ToastViewportProps) {
+export const ToastViewport = memo(function ToastViewport({ toasts, onDismiss }: ToastViewportProps) {
   return (
     <div className="pointer-events-none fixed right-5 top-5 z-50 flex w-[360px] max-w-[calc(100vw-2rem)] flex-col gap-3">
       {toasts.map((toast) => (
@@ -47,4 +48,4 @@ export function ToastViewport({ toasts, onDismiss }: ToastViewportProps) {
       ))}
     </div>
   );
-}
+});
