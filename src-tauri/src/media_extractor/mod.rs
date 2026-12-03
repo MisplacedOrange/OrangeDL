@@ -243,20 +243,19 @@ pub async fn download_ytdlp_binary(app: &AppHandle, client: &Client) -> Result<P
     };
     let url = format!("https://github.com/yt-dlp/yt-dlp/releases/latest/download/{asset_name}");
 
-    let expected = fetch_expected_sha256(client, asset_name)
-        .await
-        .ok_or_else(|| {
-            MediaError::App(
-                "could not verify yt-dlp checksum — SHA2-256SUMS file unavailable".to_owned(),
-            )
-        })?;
-
-    let response = client
+    let checksum_request = fetch_expected_sha256(client, asset_name);
+    let installer_request = client
         .get(&url)
         .header("User-Agent", "OrangeDL yt-dlp-installer")
-        .send()
-        .await?
-        .error_for_status()?;
+        .send();
+    let (expected, response) = tokio::join!(checksum_request, installer_request);
+
+    let expected = expected.ok_or_else(|| {
+        MediaError::App(
+            "could not verify yt-dlp checksum — SHA2-256SUMS file unavailable".to_owned(),
+        )
+    })?;
+    let response = response?.error_for_status()?;
 
     // Write to a temp path and rename so an interrupted download can never
     // leave a truncated binary at the final location. Stream and hash in one
