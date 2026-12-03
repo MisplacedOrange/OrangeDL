@@ -1011,30 +1011,30 @@ impl DownloadManager {
             };
 
             // Determine download type
-            let media_format = database::get_media_format(&pool, &id).await.unwrap_or(None);
+            let context = database::get_spawn_context(&pool, &id)
+                .await
+                .unwrap_or(None);
 
-            if let Some(quality) = media_format {
+            if let Some((Some(quality), url, temp_path, destination)) = context {
                 if let Some(ytdlp_path) = media_extractor::find_ytdlp(&app) {
-                    if let Ok(Some(dl)) = database::get_download(&pool, &id).await {
-                        let temp_dir = PathBuf::from(&dl.temp_path);
-                        let dest_dir = PathBuf::from(&dl.destination)
-                            .parent()
-                            .map(|p| p.to_path_buf())
-                            .unwrap_or_else(|| PathBuf::from("."));
+                    let temp_dir = PathBuf::from(&temp_path);
+                    let dest_dir = PathBuf::from(&destination)
+                        .parent()
+                        .map(|p| p.to_path_buf())
+                        .unwrap_or_else(|| PathBuf::from("."));
 
-                        Self::run_video_download(
-                            id.clone(),
-                            dl.url,
-                            quality,
-                            temp_dir,
-                            dest_dir,
-                            ytdlp_path,
-                            pool,
-                            progress_tx,
-                            control,
-                        )
-                        .await;
-                    }
+                    Self::run_video_download(
+                        id.clone(),
+                        url,
+                        quality,
+                        temp_dir,
+                        dest_dir,
+                        ytdlp_path,
+                        pool,
+                        progress_tx,
+                        control,
+                    )
+                    .await;
                 } else {
                     if let Ok(Some(d)) = database::set_status(
                         &pool,

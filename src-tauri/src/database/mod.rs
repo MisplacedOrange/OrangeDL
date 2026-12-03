@@ -1335,12 +1335,22 @@ fn download_from_row(row: SqliteRow) -> std::result::Result<Download, sqlx::Erro
     }))
 }
 
-pub async fn get_media_format(pool: &SqlitePool, id: &str) -> Result<Option<String>> {
-    sqlx::query_scalar("SELECT media_format FROM downloads WHERE id = ?")
+pub async fn get_spawn_context(
+    pool: &SqlitePool,
+    id: &str,
+) -> Result<Option<(Option<String>, String, String, String)>> {
+    sqlx::query("SELECT media_format, url, temp_path, destination FROM downloads WHERE id = ?")
         .bind(id)
+        .try_map(|row: SqliteRow| {
+            Ok((
+                row.try_get("media_format")?,
+                row.try_get("url")?,
+                row.try_get("temp_path")?,
+                row.try_get("destination")?,
+            ))
+        })
         .fetch_optional(pool)
         .await
-        .map(|opt: Option<Option<String>>| opt.flatten())
         .map_err(Into::into)
 }
 
