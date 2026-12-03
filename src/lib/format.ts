@@ -5,6 +5,12 @@ import type { Download, DownloadStatus } from "./types";
 
 const BYTE_UNITS = ["B", "KiB", "MiB", "GiB", "TiB"];
 
+function byteParts(value: number): [string, string] {
+  const index = Math.min(Math.floor(Math.log(value) / Math.log(1024)), BYTE_UNITS.length - 1);
+  const scaled = value / 1024 ** index;
+  return [scaled >= 10 || index === 0 ? scaled.toFixed(0) : scaled.toFixed(1), BYTE_UNITS[index]];
+}
+
 export function formatBytes(value?: number | null): string {
   if (!value || value <= 0) {
     return "0 B";
@@ -24,7 +30,8 @@ export function formatSpeed(value?: number | null): string {
     return "0 B/s";
   }
 
-  return `${formatBytes(value)}/s`;
+  const [amount, unit] = byteParts(value);
+  return `${amount} ${unit}/s`;
 }
 
 export function formatEta(value?: number | null): string {
