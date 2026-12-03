@@ -216,7 +216,6 @@ pub async fn list_downloads(pool: &SqlitePool) -> Result<Vec<Download>> {
                COALESCE(max_retries, 3) as max_retries,
                checksum_sha256
         FROM downloads
-        ORDER BY created_at DESC
         "#,
     )
     .try_map(download_from_row)
