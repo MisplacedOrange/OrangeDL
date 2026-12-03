@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2025 MisplacedOrange
 // SPDX-License-Identifier: GPL-3.0-only
 
-import { ChangeEvent, FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { ChangeEvent, FormEvent, memo, useCallback, useEffect, useRef, useState } from "react";
 import { clsx } from "clsx";
 import { formatSpeed } from "../lib/format";
 import { orangeApi } from "../lib/tauri";
@@ -61,7 +61,7 @@ function exportSettings(settings: AppSettings) {
   window.setTimeout(() => URL.revokeObjectURL(href), 0);
 }
 
-export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPageProps) {
+export const SettingsPage = memo(function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPageProps) {
   // --- State -----------------------------------------------------------------
 
   const [directory, setDirectory] = useState(settings.defaultDownloadDirectory);
@@ -644,4 +644,4 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
       </form>
     </div>
   );
-}
+});
