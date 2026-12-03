@@ -1849,31 +1849,22 @@ async fn finalize_file(
     destination: &Path,
     final_size: u64,
     progress_tx: &ProgressSender,
-) -> Result<bool> {
-    if let Some(expected) = database::get_download_checksum(pool, id).await? {
-        let verification_path = if tokio::fs::try_exists(temp_path).await? {
-            temp_path
-        } else {
-            destination
-        };
+) -> Result<()> {
+    let temp_exists = tokio::fs::try_exists(temp_path).await?;
+    if let Some(expected) = database::get_download(pool, id)
+        .await?
+        .and_then(|download| download.checksum_sha256)
+    {
+        let verification_path = if temp_exists { temp_path } else { destination };
         let actual = compute_sha256(verification_path).await?;
-        if !actual.eq_ignore_ascii_case(expected.trim()) {
-            remove_partial_files(temp_path).await;
-            let message = format!(
-                "checksum mismatch: expected {}, got {}",
-                expected.trim(),
-                actual
-            );
-            if let Some(download) =
-                database::set_status(pool, id, DownloadStatus::Failed, Some(&message)).await?
-            {
-                publish_full(progress_tx, download).await;
-            }
-            return Ok(false);
+        if !actual.eq_ignore_ascii_case(&expected) {
+            return Err(DownloadError::Config(format!(
+                "checksum mismatch: expected {expected}, got {actual}"
+            )));
         }
     }
 
-    if tokio::fs::try_exists(temp_path).await? {
+    if temp_exists {
         tokio::fs::rename(temp_path, destination).await?;
     }
 
