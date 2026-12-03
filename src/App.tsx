@@ -28,6 +28,10 @@ export default function App() {
     resumeDownload,
     cancelDownload,
     deleteDownload,
+    pauseDownloads,
+    resumeDownloads,
+    cancelDownloads,
+    deleteDownloads,
     openFile,
     revealInExplorer,
     moveDownload,
@@ -85,6 +89,22 @@ export default function App() {
   const handleDeleteDownload = useCallback(
     (id: string) => void runCommand(() => deleteDownload(id)),
     [deleteDownload, runCommand],
+  );
+  const handlePauseDownloads = useCallback(
+    (ids: string[]) => void runCommand(() => pauseDownloads(ids)),
+    [pauseDownloads, runCommand],
+  );
+  const handleResumeDownloads = useCallback(
+    (ids: string[]) => void runCommand(() => resumeDownloads(ids)),
+    [resumeDownloads, runCommand],
+  );
+  const handleCancelDownloads = useCallback(
+    (ids: string[]) => void runCommand(() => cancelDownloads(ids)),
+    [cancelDownloads, runCommand],
+  );
+  const handleDeleteDownloads = useCallback(
+    (ids: string[]) => void runCommand(() => deleteDownloads(ids)),
+    [deleteDownloads, runCommand],
   );
   const handlePauseAll = useCallback(() => void runCommand(pauseAll), [pauseAll, runCommand]);
   const handleResumeAll = useCallback(() => void runCommand(resumeAll), [resumeAll, runCommand]);
@@ -198,6 +218,10 @@ export default function App() {
               onResumeDownload={handleResumeDownload}
               onCancelDownload={handleCancelDownload}
               onDeleteDownload={handleDeleteDownload}
+              onPauseDownloads={handlePauseDownloads}
+              onResumeDownloads={handleResumeDownloads}
+              onCancelDownloads={handleCancelDownloads}
+              onDeleteDownloads={handleDeleteDownloads}
               onUpdateDownloadOptions={updateDownloadOptions}
               onVerifyDownloadChecksum={verifyDownloadChecksum}
               onOpenFile={openFile}

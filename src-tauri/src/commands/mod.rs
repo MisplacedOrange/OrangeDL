@@ -67,6 +67,62 @@ pub async fn delete_download(state: State<'_, AppState>, id: String) -> Result<S
 }
 
 #[tauri::command]
+pub async fn pause_downloads(
+    state: State<'_, AppState>,
+    ids: Vec<String>,
+) -> Result<Vec<String>, String> {
+    let mut changed = Vec::new();
+    for id in ids {
+        if state.manager.pause_download(&id).await.is_ok() {
+            changed.push(id);
+        }
+    }
+    Ok(changed)
+}
+
+#[tauri::command]
+pub async fn resume_downloads(
+    state: State<'_, AppState>,
+    ids: Vec<String>,
+) -> Result<Vec<String>, String> {
+    let mut changed = Vec::new();
+    for id in ids {
+        if state.manager.resume_download(&id).await.is_ok() {
+            changed.push(id);
+        }
+    }
+    Ok(changed)
+}
+
+#[tauri::command]
+pub async fn cancel_downloads(
+    state: State<'_, AppState>,
+    ids: Vec<String>,
+) -> Result<Vec<String>, String> {
+    let mut changed = Vec::new();
+    for id in ids {
+        if state.manager.cancel_download(&id).await.is_ok() {
+            changed.push(id);
+        }
+    }
+    Ok(changed)
+}
+
+#[tauri::command]
+pub async fn delete_downloads(
+    state: State<'_, AppState>,
+    ids: Vec<String>,
+) -> Result<Vec<String>, String> {
+    let mut changed = Vec::new();
+    for id in ids {
+        if state.manager.delete_download(&id).await.is_ok() {
+            changed.push(id);
+        }
+    }
+    Ok(changed)
+}
+
+#[tauri::command]
 pub async fn get_settings(state: State<'_, AppState>) -> Result<AppSettings, String> {
     state
         .manager

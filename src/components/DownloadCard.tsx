@@ -10,6 +10,8 @@ interface DownloadCardProps {
   download: Download;
   pinned?: boolean;
   expanded?: boolean;
+  selected?: boolean;
+  onToggleSelected?: (id: string) => void;
   onTogglePinned?: (id: string) => void;
   onToggleExpanded?: (id: string) => void;
   onDownloadAgain?: (url: string) => void;
@@ -29,6 +31,8 @@ export const DownloadCard = memo(function DownloadCard({
   download,
   pinned = false,
   expanded: controlledExpanded,
+  selected = false,
+  onToggleSelected,
   onTogglePinned,
   onToggleExpanded,
   onDownloadAgain,
@@ -163,6 +167,16 @@ export const DownloadCard = memo(function DownloadCard({
         aria-label={`${download.fileName}, ${statusLabel(download.status)}, ${Math.round(progress)} percent`}
       >
         <div className="download-name-cell">
+          {onToggleSelected ? (
+            <input
+              type="checkbox"
+              className="download-select"
+              checked={selected}
+              onClick={(event) => event.stopPropagation()}
+              onChange={() => onToggleSelected(download.id)}
+              aria-label={`Select ${download.fileName}`}
+            />
+          ) : null}
           <span className={clsx("file-kind", isComplete && "is-complete")} />
           <div className="download-name-text">
             <div className="download-title-line">

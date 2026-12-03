@@ -54,6 +54,10 @@ interface DownloadsPageProps {
   onResumeDownload: (id: string) => void;
   onCancelDownload: (id: string) => void;
   onDeleteDownload: (id: string) => void;
+  onPauseDownloads: (ids: string[]) => void;
+  onResumeDownloads: (ids: string[]) => void;
+  onCancelDownloads: (ids: string[]) => void;
+  onDeleteDownloads: (ids: string[]) => void;
   onUpdateDownloadOptions: (request: UpdateDownloadOptionsRequest) => Promise<void>;
   onVerifyDownloadChecksum: (id: string, expectedSha256?: string | null) => Promise<ChecksumResult>;
   onOpenFile: (id: string) => void;
@@ -239,6 +243,10 @@ export function DownloadsPage({
   onResumeDownload,
   onCancelDownload,
   onDeleteDownload,
+  onPauseDownloads,
+  onResumeDownloads,
+  onCancelDownloads,
+  onDeleteDownloads,
   onUpdateDownloadOptions,
   onVerifyDownloadChecksum,
   onOpenFile,
@@ -271,6 +279,7 @@ export function DownloadsPage({
   const [compact, setCompact] = useState(storedCompactMode);
   const [pinnedIds, setPinnedIds] = useState<Set<string>>(storedPinnedIds);
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [dragActive, setDragActive] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [online, setOnline] = useState(() => navigator.onLine);
@@ -484,6 +493,27 @@ export function DownloadsPage({
     });
   }, []);
 
+  const toggleSelected = useCallback((id: string) => {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  const clearSelection = useCallback(() => {
+    setSelectedIds(new Set());
+  }, []);
+
+  useEffect(() => {
+    const liveIds = new Set(downloads.map((download) => download.id));
+    setSelectedIds((current) => {
+      const next = new Set([...current].filter((id) => liveIds.has(id)));
+      return next.size === current.size ? current : next;
+    });
+  }, [downloads]);
+
   async function handleDrop(event: React.DragEvent<HTMLDivElement>) {
     event.preventDefault();
     setDragActive(false);
@@ -518,6 +548,16 @@ export function DownloadsPage({
 
   // --- Render ----------------------------------------------------------------
 
+  const selectedIdList = useMemo(() => [...selectedIds], [selectedIds]);
+  const selectedDownloads = useMemo(
+    () => downloads.filter((download) => selectedIds.has(download.id)),
+    [downloads, selectedIds],
+  );
+  const selectedActive = selectedDownloads.filter((download) => ["queued", "downloading"].includes(download.status)).map((download) => download.id);
+  const selectedResumable = selectedDownloads.filter((download) => ["paused", "failed"].includes(download.status)).map((download) => download.id);
+  const selectedCancellable = selectedDownloads.filter((download) => !["completed", "cancelled", "failed"].includes(download.status)).map((download) => download.id);
+  const selectedDeletable = selectedDownloads.filter((download) => ["completed", "cancelled", "failed"].includes(download.status)).map((download) => download.id);
+
   const hasActive = downloads.some((d) => d.status === "downloading" || d.status === "queued");
   const hasPaused = downloads.some((d) => d.status === "paused");
   const hasFailed = summary.failed > 0;
@@ -531,6 +571,8 @@ export function DownloadsPage({
         download={download}
         pinned={pinnedIds.has(download.id)}
         expanded={expandedIds.has(download.id)}
+        selected={selectedIds.has(download.id)}
+        onToggleSelected={toggleSelected}
         onTogglePinned={togglePinned}
         onToggleExpanded={toggleExpanded}
         onDownloadAgain={openWithUrl}
@@ -630,6 +672,17 @@ export function DownloadsPage({
               ))}
             </select>
           </label>
+        ) : null}
+
+        {selectedIdList.length > 0 ? (
+          <div className="selection-toolbar" role="toolbar" aria-label="Selected download actions">
+            <span className="selection-count">{selectedIdList.length} selected</span>
+            {selectedActive.length > 0 ? <button type="button" className="toolbar-btn" onClick={() => { onPauseDownloads(selectedActive); clearSelection(); }}>Pause</button> : null}
+            {selectedResumable.length > 0 ? <button type="button" className="toolbar-btn" onClick={() => { onResumeDownloads(selectedResumable); clearSelection(); }}>Resume</button> : null}
+            {selectedCancellable.length > 0 ? <button type="button" className="toolbar-btn" onClick={() => { onCancelDownloads(selectedCancellable); clearSelection(); }}>Cancel</button> : null}
+            {selectedDeletable.length > 0 ? <button type="button" className="toolbar-btn" onClick={() => { onDeleteDownloads(selectedDeletable); clearSelection(); }}>Remove</button> : null}
+            <button type="button" className="toolbar-btn" onClick={clearSelection}>Clear</button>
+          </div>
         ) : null}
 
         <div className="toolbar-cluster">
@@ -755,7 +808,24 @@ export function DownloadsPage({
 
       <div ref={tableRef} className={clsx("download-table min-h-0 flex-1 overflow-auto", compact && "is-compact")}>
         <div className="download-table-header">
-          <span>Name</span>
+          <span>
+            <input
+              type="checkbox"
+              className="download-select"
+              checked={visibleDownloads.length > 0 && visibleDownloads.every((download) => selectedIds.has(download.id))}
+              onChange={(event) => {
+                setSelectedIds((current) => {
+                  const next = new Set(current);
+                  for (const download of visibleDownloads) {
+                    if (event.target.checked) next.add(download.id);
+                    else next.delete(download.id);
+                  }
+                  return next;
+                });
+              }}
+              aria-label="Select visible downloads"
+            /> Name
+          </span>
           <span>Size</span>
           <span>Progress</span>
           <span>Speed</span>

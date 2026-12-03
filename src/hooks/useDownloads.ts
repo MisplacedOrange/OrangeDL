@@ -328,6 +328,42 @@ export function useDownloads(pushToast: PushToast) {
     [pushToast],
   );
 
+  const pauseDownloads = useCallback(
+    async (ids: string[]) => {
+      const changed = await orangeApi.pauseDownloads(ids);
+      if (changed.length > 0) await refresh();
+      pushToast({ title: `Paused ${changed.length} download${changed.length === 1 ? "" : "s"}`, kind: "info" });
+    },
+    [pushToast, refresh],
+  );
+
+  const resumeDownloads = useCallback(
+    async (ids: string[]) => {
+      const changed = await orangeApi.resumeDownloads(ids);
+      if (changed.length > 0) await refresh();
+      pushToast({ title: `Resuming ${changed.length} download${changed.length === 1 ? "" : "s"}`, kind: "info" });
+    },
+    [pushToast, refresh],
+  );
+
+  const cancelDownloads = useCallback(
+    async (ids: string[]) => {
+      const changed = await orangeApi.cancelDownloads(ids);
+      if (changed.length > 0) await refresh();
+      pushToast({ title: `Cancelled ${changed.length} download${changed.length === 1 ? "" : "s"}`, kind: "info" });
+    },
+    [pushToast, refresh],
+  );
+
+  const deleteDownloads = useCallback(
+    async (ids: string[]) => {
+      const changed = await orangeApi.deleteDownloads(ids);
+      if (changed.length > 0) removeDownloads(changed);
+      pushToast({ title: `Removed ${changed.length} download${changed.length === 1 ? "" : "s"}`, kind: "success" });
+    },
+    [pushToast, removeDownloads],
+  );
+
   const pauseAll = useCallback(async () => {
     await orangeApi.pauseAllDownloads();
     await refresh();
@@ -466,6 +502,10 @@ export function useDownloads(pushToast: PushToast) {
     resumeDownload,
     cancelDownload,
     deleteDownload,
+    pauseDownloads,
+    resumeDownloads,
+    cancelDownloads,
+    deleteDownloads,
     openFile,
     revealInExplorer,
     moveDownload,
