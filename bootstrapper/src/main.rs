@@ -662,8 +662,13 @@ fn download_segmented(
         }));
     }
 
+    let mut last_reported = u64::MAX;
     while !handles.iter().all(|handle| handle.is_finished()) {
-        print_progress(progress.load(Ordering::Relaxed), Some(total_bytes));
+        let downloaded = progress.load(Ordering::Relaxed);
+        if downloaded != last_reported {
+            print_progress(downloaded, Some(total_bytes));
+            last_reported = downloaded;
+        }
         thread::sleep(Duration::from_millis(250));
     }
 
