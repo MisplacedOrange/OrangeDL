@@ -111,7 +111,12 @@ function storeValue(key: string, value: string): void {
 
 function storedSort(): SortId {
   const value = readStoredValue("orangedl.downloadSort");
-  return sortOptions.some((option) => option.id === value) ? value as SortId : "newest";
+  if (value === "newest") return value;
+  if (value === "oldest") return value;
+  if (value === "name") return value;
+  if (value === "size") return value;
+  if (value === "progress") return value;
+  return "newest";
 }
 
 function storedCompactMode(): boolean {
