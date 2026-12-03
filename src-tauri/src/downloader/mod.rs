@@ -1097,6 +1097,7 @@ impl DownloadManager {
         control: DownloadControl,
         progress_tx: ProgressSender,
     ) {
+        let _ = database::clear_next_retry_at(&pool, &id).await;
         if let Ok(Some(download)) =
             database::set_status(&pool, &id, DownloadStatus::Downloading, None).await
         {

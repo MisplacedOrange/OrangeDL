@@ -256,10 +256,12 @@ pub async fn get_next_queued(pool: &SqlitePool, limit: u32) -> Result<Vec<Downlo
                checksum_sha256
         FROM downloads
         WHERE status = 'queued'
+          AND (next_retry_at IS NULL OR next_retry_at <= ?)
         ORDER BY created_at ASC
         LIMIT ?
         "#,
     )
+    .bind(now())
     .bind(limit)
     .try_map(download_from_row)
     .fetch_all(pool)
@@ -738,6 +740,14 @@ pub async fn update_download_destination(
         .bind(destination)
         .bind(file_name)
         .bind(now())
+        .bind(id)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+pub async fn clear_next_retry_at(pool: &SqlitePool, id: &str) -> Result<()> {
+    sqlx::query("UPDATE downloads SET next_retry_at = NULL WHERE id = ?")
         .bind(id)
         .execute(pool)
         .await?;
