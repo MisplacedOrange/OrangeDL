@@ -528,20 +528,21 @@ pub async fn set_all_failed_to_queued(pool: &SqlitePool) -> Result<Vec<Download>
 pub async fn delete_downloads_by_status(
     pool: &SqlitePool,
     status: DownloadStatus,
-) -> Result<Vec<String>> {
-    let ids: Vec<String> = sqlx::query_scalar("SELECT id FROM downloads WHERE status = ?")
+) -> Result<Vec<(String, String)>> {
+    let rows = sqlx::query("DELETE FROM downloads WHERE status = ? RETURNING id, temp_path")
         .bind(status.as_str())
         .fetch_all(pool)
         .await?;
 
-    if !ids.is_empty() {
-        sqlx::query("DELETE FROM downloads WHERE status = ?")
-            .bind(status.as_str())
-            .execute(pool)
-            .await?;
-    }
-
-    Ok(ids)
+    rows.into_iter()
+        .map(|row| {
+            Ok((
+                row.try_get::<String, _>("id")?,
+                row.try_get::<String, _>("temp_path")?,
+            ))
+        })
+        .collect::<std::result::Result<Vec<_>, sqlx::Error>>()
+        .map_err(Into::into)
 }
 
 pub async fn update_download_speed_limit(
