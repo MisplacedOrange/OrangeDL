@@ -542,6 +542,38 @@ pub async fn increment_retry_count(pool: &SqlitePool, id: &str) -> Result<u32> {
     Ok(count.max(0) as u32)
 }
 
+pub async fn cancel_download(pool: &SqlitePool, id: &str) -> Result<Option<Download>> {
+    sqlx::query(
+        r#"
+        UPDATE downloads
+        SET status = 'cancelled',
+            speed_bps = 0,
+            error = NULL,
+            updated_at = ?
+        WHERE id = ?
+        RETURNING id, url, file_name, destination, temp_path, total_bytes, downloaded_bytes,
+                  status, speed_bps, error, created_at, updated_at, speed_limit_bps,
+                  COALESCE(retry_count, 0) as retry_count,
+                  COALESCE(max_retries, 3) as max_retries,
+                  checksum_sha256
+        "#,
+    )
+    .bind(now())
+    .bind(id)
+    .try_map(download_from_row)
+    .fetch_optional(pool)
+    .await
+    .map_err(Into::into)
+}
+
+pub async fn get_temp_path(pool: &SqlitePool, id: &str) -> Result<Option<String>> {
+    sqlx::query_scalar("SELECT temp_path FROM downloads WHERE id = ?")
+        .bind(id)
+        .fetch_optional(pool)
+        .await
+        .map_err(Into::into)
+}
+
 pub async fn delete_download(pool: &SqlitePool, id: &str) -> Result<()> {
     sqlx::query("DELETE FROM downloads WHERE id = ?")
         .bind(id)
