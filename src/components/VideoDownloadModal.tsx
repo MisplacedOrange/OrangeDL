@@ -161,6 +161,14 @@ export function VideoDownloadModal({
         {ytdlp?.found && (
           <div className="mb-3 flex items-center gap-2">
             <span className="text-xs text-success">yt-dlp {ytdlp.version}</span>
+            <button
+              type="button"
+              onClick={handleInstall}
+              disabled={installing}
+              className="secondary-button h-7 px-2 text-xs"
+            >
+              {installing ? "Updating…" : "Update"}
+            </button>
           </div>
         )}
 
