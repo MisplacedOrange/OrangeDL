@@ -47,7 +47,7 @@ pub async fn connect(app: &AppHandle) -> Result<SqlitePool> {
         .synchronous(SqliteSynchronous::Normal);
 
     let pool = SqlitePoolOptions::new()
-        .max_connections(5)
+        .max_connections(2)
         .connect_with(options)
         .await?;
 
