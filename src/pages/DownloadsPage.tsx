@@ -366,12 +366,26 @@ export function DownloadsPage({
     let active = 0;
     let completed = 0;
     let failed = 0;
+    let runningOrQueued = 0;
+    let paused = 0;
+    let cancelled = 0;
     for (const download of downloads) {
       if (["queued", "downloading", "paused"].includes(download.status)) active += 1;
+      if (download.status === "downloading" || download.status === "queued") runningOrQueued += 1;
+      if (download.status === "paused") paused += 1;
       if (download.status === "completed") completed += 1;
       if (download.status === "failed") failed += 1;
+      if (download.status === "cancelled") cancelled += 1;
     }
-    return { all: downloads.length, active, completed, failed };
+    return {
+      all: downloads.length,
+      active,
+      completed,
+      failed,
+      hasActive: runningOrQueued > 0,
+      hasPaused: paused > 0,
+      hasCancelled: cancelled > 0,
+    };
   }, [downloads]);
 
   // --- Effects ---------------------------------------------------------------
@@ -518,11 +532,11 @@ export function DownloadsPage({
 
   // --- Render ----------------------------------------------------------------
 
-  const hasActive = downloads.some((d) => d.status === "downloading" || d.status === "queued");
-  const hasPaused = downloads.some((d) => d.status === "paused");
+  const hasActive = filterCounts.hasActive;
+  const hasPaused = filterCounts.hasPaused;
   const hasFailed = summary.failed > 0;
   const hasCompleted = summary.completed > 0;
-  const hasCancelled = downloads.some((d) => d.status === "cancelled");
+  const hasCancelled = filterCounts.hasCancelled;
 
   function renderDownloadCard(download: Download) {
     return (
