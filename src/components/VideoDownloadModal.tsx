@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2025 MisplacedOrange
 // SPDX-License-Identifier: GPL-3.0-only
 
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { clsx } from "clsx";
 import { orangeApi } from "../lib/tauri";
 import type { VideoInfo, YtDlpStatus, StartVideoDownloadRequest } from "../lib/types";
@@ -44,6 +44,7 @@ export function VideoDownloadModal({
   const [directory, setDirectory] = useState(defaultDirectory);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
+  const infoRequest = useRef(0);
 
   // Check yt-dlp and fetch video info when modal opens
   useEffect(() => {
@@ -55,15 +56,23 @@ export function VideoDownloadModal({
     setQuality(defaultQuality);
     setDirectory(defaultDirectory);
 
+    const requestId = ++infoRequest.current;
     orangeApi.checkYtdlp().then((status) => {
+      if (infoRequest.current !== requestId) return;
       setYtdlp(status);
       if (status.found && url) {
         setFetching(true);
         orangeApi
           .fetchVideoInfo(url)
-          .then((i) => setInfo(i))
-          .catch((e) => setFetchError(String(e)))
-          .finally(() => setFetching(false));
+          .then((videoInfo) => {
+            if (infoRequest.current === requestId) setInfo(videoInfo);
+          })
+          .catch((error) => {
+            if (infoRequest.current === requestId) setFetchError(String(error));
+          })
+          .finally(() => {
+            if (infoRequest.current === requestId) setFetching(false);
+          });
       }
     });
   }, [open, url, defaultDirectory, defaultQuality]);
