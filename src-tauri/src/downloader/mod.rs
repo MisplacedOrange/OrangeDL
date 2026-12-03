@@ -1040,6 +1040,7 @@ impl DownloadManager {
             &temp_dir,
             &ytdlp_path,
             &control.token,
+            database::get_segment_connections(&pool).await.unwrap_or(32) as usize,
             move |prog| {
                 let _ = raw_tx.try_send(prog);
             },

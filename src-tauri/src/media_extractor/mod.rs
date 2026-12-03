@@ -377,6 +377,7 @@ pub async fn run_ytdlp(
     temp_dir: &Path,
     ytdlp_path: &Path,
     token: &CancellationToken,
+    concurrent_fragments: usize,
     mut on_progress: impl FnMut(YtDlpProgress) + Send,
 ) -> Result<PathBuf> {
     tokio::fs::create_dir_all(temp_dir).await?;
@@ -388,6 +389,7 @@ pub async fn run_ytdlp(
         .to_string();
     let progress_template =
         "ODLPROG:%(progress.downloaded_bytes)s:%(progress.total_bytes)s:%(progress.speed)s";
+    let concurrent_fragments = concurrent_fragments.clamp(1, 64).to_string();
 
     let mut child = tokio::process::Command::new(ytdlp_path)
         .args([
@@ -399,7 +401,7 @@ pub async fn run_ytdlp(
             "--no-warnings",
             "--newline",
             "--concurrent-fragments",
-            "32",
+            concurrent_fragments.as_str(),
             "--progress-template",
             progress_template,
             "--continue",
