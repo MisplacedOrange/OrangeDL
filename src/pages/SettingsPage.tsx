@@ -27,6 +27,20 @@ function parseMbps(value: string): number | null {
   return Math.round(numeric * 1024 * 1024);
 }
 
+function minutesToTime(value: number | null | undefined): string {
+  if (value == null) return "";
+  return `${String(Math.floor(value / 60)).padStart(2, "0")}:${String(value % 60).padStart(2, "0")}`;
+}
+
+function timeToMinutes(value: string, label: string): number | null {
+  if (!value) return null;
+  const [hours, minutes] = value.split(":").map(Number);
+  if (!Number.isInteger(hours) || !Number.isInteger(minutes) || hours > 23 || minutes > 59) {
+    throw new Error(`${label} must be a valid time.`);
+  }
+  return hours * 60 + minutes;
+}
+
 function parsePositiveInt(value: string, label: string): number | null {
   if (!value.trim()) return null;
   const numeric = Number(value);
@@ -52,6 +66,15 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
   const [directory, setDirectory] = useState(settings.defaultDownloadDirectory);
   const [defaultSpeedLimit, setDefaultSpeedLimit] = useState(mbps(settings.defaultSpeedLimitBps));
   const [globalSpeedLimit, setGlobalSpeedLimit] = useState(mbps(settings.globalSpeedLimitBps));
+  const [downloadScheduleEnabled, setDownloadScheduleEnabled] = useState(
+    settings.downloadScheduleEnabled ?? false,
+  );
+  const [downloadScheduleStart, setDownloadScheduleStart] = useState(
+    minutesToTime(settings.downloadScheduleStartMinute),
+  );
+  const [downloadScheduleEnd, setDownloadScheduleEnd] = useState(
+    minutesToTime(settings.downloadScheduleEndMinute),
+  );
   const [closeToTray, setCloseToTray] = useState(settings.closeToTray ?? true);
   const [notificationsEnabled, setNotificationsEnabled] = useState(
     settings.notificationsEnabled ?? true,
@@ -91,6 +114,9 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
     setDirectory(settings.defaultDownloadDirectory);
     setDefaultSpeedLimit(mbps(settings.defaultSpeedLimitBps));
     setGlobalSpeedLimit(mbps(settings.globalSpeedLimitBps));
+    setDownloadScheduleEnabled(settings.downloadScheduleEnabled ?? false);
+    setDownloadScheduleStart(minutesToTime(settings.downloadScheduleStartMinute));
+    setDownloadScheduleEnd(minutesToTime(settings.downloadScheduleEndMinute));
     setCloseToTray(settings.closeToTray ?? true);
     setNotificationsEnabled(settings.notificationsEnabled ?? true);
     setNotificationSound(settings.notificationSound ?? false);
@@ -114,6 +140,9 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
       globalSpeedLimitBps: parseMbps(globalSpeedLimit),
       maxConcurrentDownloads: settings.maxConcurrentDownloads,
       autoResumeInterruptedDownloads: settings.autoResumeInterruptedDownloads,
+      downloadScheduleEnabled,
+      downloadScheduleStartMinute: timeToMinutes(downloadScheduleStart, "Schedule start"),
+      downloadScheduleEndMinute: timeToMinutes(downloadScheduleEnd, "Schedule end"),
       closeToTray,
       notificationsEnabled,
       notificationSound,
@@ -132,6 +161,9 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
 
     setSaving(true);
     try {
+      if (downloadScheduleEnabled && (!downloadScheduleStart || !downloadScheduleEnd)) {
+        throw new Error("Choose both schedule start and end times.");
+      }
       await onSave(buildRequest());
     } catch (saveError) {
       setError(String(saveError));
@@ -154,6 +186,11 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
         globalSpeedLimitBps: parsed.globalSpeedLimitBps ?? null,
         maxConcurrentDownloads: parsed.maxConcurrentDownloads ?? settings.maxConcurrentDownloads,
         autoResumeInterruptedDownloads: parsed.autoResumeInterruptedDownloads ?? settings.autoResumeInterruptedDownloads,
+        downloadScheduleEnabled: parsed.downloadScheduleEnabled ?? settings.downloadScheduleEnabled,
+        downloadScheduleStartMinute:
+          parsed.downloadScheduleStartMinute ?? settings.downloadScheduleStartMinute,
+        downloadScheduleEndMinute:
+          parsed.downloadScheduleEndMinute ?? settings.downloadScheduleEndMinute,
         closeToTray: parsed.closeToTray ?? settings.closeToTray,
         notificationsEnabled: parsed.notificationsEnabled ?? settings.notificationsEnabled,
         notificationSound: parsed.notificationSound ?? settings.notificationSound,
@@ -189,6 +226,9 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
     setDirectory("");
     setDefaultSpeedLimit("");
     setGlobalSpeedLimit("");
+    setDownloadScheduleEnabled(false);
+    setDownloadScheduleStart("");
+    setDownloadScheduleEnd("");
     setCloseToTray(true);
     setNotificationsEnabled(true);
     setNotificationSound(false);
@@ -277,6 +317,28 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
             />
             <span>Open containing folder when a download completes</span>
           </label>
+
+          <label className="settings-field settings-field--checkbox">
+            <input
+              type="checkbox"
+              checked={downloadScheduleEnabled}
+              onChange={(event) => setDownloadScheduleEnabled(event.target.checked)}
+            />
+            <span>Only start queued downloads inside a daily time window</span>
+          </label>
+
+          {downloadScheduleEnabled && (
+            <div className="settings-inline">
+              <label className="settings-field">
+                <span>Start time</span>
+                <input type="time" value={downloadScheduleStart} onChange={(event) => setDownloadScheduleStart(event.target.value)} />
+              </label>
+              <label className="settings-field">
+                <span>End time</span>
+                <input type="time" value={downloadScheduleEnd} onChange={(event) => setDownloadScheduleEnd(event.target.value)} />
+              </label>
+            </div>
+          )}
 
           <label className="settings-field settings-field--checkbox">
             <input

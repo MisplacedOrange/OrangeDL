@@ -78,6 +78,9 @@ export interface AppSettings {
   globalSpeedLimitBps: number | null;
   maxConcurrentDownloads: number;
   autoResumeInterruptedDownloads: boolean;
+  downloadScheduleEnabled: boolean;
+  downloadScheduleStartMinute: number | null;
+  downloadScheduleEndMinute: number | null;
   closeToTray: boolean;
   notificationsEnabled: boolean;
   notificationSound: boolean;
