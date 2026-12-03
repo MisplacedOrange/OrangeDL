@@ -377,7 +377,7 @@ pub async fn run_ytdlp(
     temp_dir: &Path,
     ytdlp_path: &Path,
     token: &CancellationToken,
-    concurrent_fragments: usize,
+    limit_bps: Option<u64>,
     mut on_progress: impl FnMut(YtDlpProgress) + Send,
 ) -> Result<PathBuf> {
     tokio::fs::create_dir_all(temp_dir).await?;
@@ -391,23 +391,29 @@ pub async fn run_ytdlp(
         "ODLPROG:%(progress.downloaded_bytes)s:%(progress.total_bytes)s:%(progress.speed)s";
     let concurrent_fragments = concurrent_fragments.clamp(1, 64).to_string();
 
+    let mut args = vec![
+        "-f".to_owned(),
+        selector.to_owned(),
+        "-o".to_owned(),
+        output_template,
+        "--no-playlist".to_owned(),
+        "--no-warnings".to_owned(),
+        "--newline".to_owned(),
+        "--concurrent-fragments".to_owned(),
+        "32".to_owned(),
+        "--progress-template".to_owned(),
+        progress_template.to_owned(),
+        "--continue".to_owned(),
+    ];
+    if let Some(limit) = limit_bps.filter(|value| *value > 0) {
+        args.push("--limit-rate".to_owned());
+        args.push(limit.to_string());
+    }
+    args.push("--".to_owned());
+    args.push(url.to_owned());
+
     let mut child = tokio::process::Command::new(ytdlp_path)
-        .args([
-            "-f",
-            selector,
-            "-o",
-            &output_template,
-            "--no-playlist",
-            "--no-warnings",
-            "--newline",
-            "--concurrent-fragments",
-            concurrent_fragments.as_str(),
-            "--progress-template",
-            progress_template,
-            "--continue",
-            "--",
-            url,
-        ])
+        .args(args)
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::piped())
         .spawn()

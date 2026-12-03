@@ -1034,13 +1034,23 @@ impl DownloadManager {
             })
         };
 
+        let download_limit = database::get_download(&pool, &id)
+            .await
+            .ok()
+            .flatten()
+            .and_then(|download| download.speed_limit_bps);
+        let rate_limit = effective_speed_limit(&pool, download_limit)
+            .await
+            .ok()
+            .flatten();
+
         let result = media_extractor::run_ytdlp(
             &url,
             &quality,
             &temp_dir,
             &ytdlp_path,
             &control.token,
-            database::get_segment_connections(&pool).await.unwrap_or(32) as usize,
+            rate_limit,
             move |prog| {
                 let _ = raw_tx.try_send(prog);
             },
