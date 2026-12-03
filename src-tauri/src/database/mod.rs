@@ -422,22 +422,6 @@ pub async fn set_total_bytes(pool: &SqlitePool, id: &str, total_bytes: Option<u6
     Ok(())
 }
 
-pub async fn increment_retry_count(pool: &SqlitePool, id: &str) -> Result<u32> {
-    sqlx::query("UPDATE downloads SET retry_count = retry_count + 1, updated_at = ? WHERE id = ?")
-        .bind(now())
-        .bind(id)
-        .execute(pool)
-        .await?;
-
-    let count: i64 =
-        sqlx::query_scalar("SELECT COALESCE(retry_count, 0) FROM downloads WHERE id = ?")
-            .bind(id)
-            .fetch_one(pool)
-            .await?;
-
-    Ok(count.max(0) as u32)
-}
-
 pub async fn delete_download(pool: &SqlitePool, id: &str) -> Result<()> {
     sqlx::query("DELETE FROM downloads WHERE id = ?")
         .bind(id)
@@ -744,14 +728,36 @@ pub async fn update_download_destination(
     Ok(())
 }
 
-pub async fn set_next_retry_at(pool: &SqlitePool, id: &str, retry_at: &str) -> Result<()> {
-    sqlx::query("UPDATE downloads SET next_retry_at = ?, updated_at = ? WHERE id = ?")
-        .bind(retry_at)
-        .bind(now())
-        .bind(id)
-        .execute(pool)
-        .await?;
-    Ok(())
+pub async fn schedule_download_retry(
+    pool: &SqlitePool,
+    id: &str,
+    retry_at: &str,
+    message: &str,
+) -> Result<Option<Download>> {
+    sqlx::query(
+        r#"
+        UPDATE downloads
+        SET retry_count = COALESCE(retry_count, 0) + 1,
+            next_retry_at = ?,
+            status = 'downloading',
+            error = ?,
+            updated_at = ?
+        WHERE id = ?
+        RETURNING id, url, file_name, destination, temp_path, total_bytes, downloaded_bytes,
+                  status, speed_bps, error, created_at, updated_at, speed_limit_bps,
+                  COALESCE(retry_count, 0) as retry_count,
+                  COALESCE(max_retries, 3) as max_retries,
+                  checksum_sha256
+        "#,
+    )
+    .bind(retry_at)
+    .bind(message)
+    .bind(now())
+    .bind(id)
+    .try_map(download_from_row)
+    .fetch_optional(pool)
+    .await
+    .map_err(Into::into)
 }
 
 pub async fn set_download_checksum(
