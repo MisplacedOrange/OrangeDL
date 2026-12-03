@@ -1873,7 +1873,6 @@ fn version_parts(value: &str) -> Vec<u32> {
 }
 
 async fn remove_partial_files(temp_path: &Path) {
-    transfer::remove_state(temp_path).await;
     // HTTP downloads store a `.part` file here; video (yt-dlp) downloads store
     // a working *directory*. `remove_file` silently fails on a directory, so
     // branch on the type to avoid leaking the per-download temp folder.
@@ -1882,6 +1881,7 @@ async fn remove_partial_files(temp_path: &Path) {
             let _ = tokio::fs::remove_dir_all(temp_path).await;
         }
         Ok(_) => {
+            transfer::remove_state(temp_path).await;
             let _ = tokio::fs::remove_file(temp_path).await;
         }
         Err(_) => {}
