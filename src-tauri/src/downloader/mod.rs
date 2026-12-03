@@ -45,7 +45,7 @@ enum DownloadEvent {
 
 type ProgressSender = mpsc::Sender<DownloadEvent>;
 const MAX_REDIRECTS: usize = 10;
-const MAX_IDLE_CONNECTIONS_PER_HOST: usize = 8;
+const MAX_IDLE_CONNECTIONS_PER_HOST: usize = 32;
 const PROGRESS_INTERVAL_MS: u64 = 750;
 static PROGRESS_PERSIST_COUNTER: AtomicUsize = AtomicUsize::new(0);
 const STALL_TIMEOUT: Duration = Duration::from_secs(30);
