@@ -832,6 +832,14 @@ impl DownloadManager {
         )
         .await?;
 
+        let directory = if settings.organize_downloads_by_type {
+            let categorized = directory.join("Videos");
+            tokio::fs::create_dir_all(&categorized).await?;
+            categorized
+        } else {
+            directory
+        };
+
         let sanitized_title = sanitize_file_name(&request.title, &id);
         let placeholder_name = format!("{sanitized_title}.mp4");
 
