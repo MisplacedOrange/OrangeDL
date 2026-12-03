@@ -2041,16 +2041,14 @@ fn part_path_for(destination: &Path) -> PathBuf {
 fn parse_content_disposition_filename(value: &str) -> Option<String> {
     for part in value.split(';') {
         let part = part.trim();
-        if let Some(rest) = part.strip_prefix("filename*=") {
-            if let Some(encoded) = rest
-                .strip_prefix("UTF-8''")
-                .or_else(|| rest.strip_prefix("utf-8''"))
-            {
-                return percent_decode(encoded);
+        if part.len() >= 10 && part[..10].eq_ignore_ascii_case("filename*=") {
+            let rest = &part[10..];
+            if rest.len() >= 7 && rest[..7].eq_ignore_ascii_case("UTF-8''") {
+                return percent_decode(&rest[7..]);
             }
         }
-        if let Some(rest) = part.strip_prefix("filename=") {
-            let name = rest.trim_matches('"');
+        if part.len() >= 9 && part[..9].eq_ignore_ascii_case("filename=") {
+            let name = part[9..].trim_matches('"');
             if !name.is_empty() {
                 return Some(name.to_owned());
             }
