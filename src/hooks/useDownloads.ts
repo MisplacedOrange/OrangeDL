@@ -27,6 +27,9 @@ type PushToast = (toast: { title: string; message?: string; kind: ToastKind }) =
 // --- Helpers -----------------------------------------------------------------
 
 function sortDownloads(downloads: Download[]) {
+  const createdAtMillis = new Map(
+    downloads.map((download) => [download.id, Date.parse(download.createdAt)]),
+  );
   return [...downloads].sort((a, b) => {
     const activeA = a.status === "downloading" || a.status === "queued";
     const activeB = b.status === "downloading" || b.status === "queued";
@@ -35,7 +38,7 @@ function sortDownloads(downloads: Download[]) {
       return activeA ? -1 : 1;
     }
 
-    return Date.parse(b.createdAt) - Date.parse(a.createdAt);
+    return (createdAtMillis.get(b.id) ?? 0) - (createdAtMillis.get(a.id) ?? 0);
   });
 }
 
