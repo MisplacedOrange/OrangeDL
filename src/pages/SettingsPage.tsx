@@ -45,8 +45,8 @@ function timeToMinutes(value: string, label: string): number | null {
 function parsePositiveInt(value: string, label: string): number | null {
   if (!value.trim()) return null;
   const numeric = Number(value);
-  if (!Number.isInteger(numeric) || numeric < 1) {
-    throw new Error(`${label} must be a positive integer.`);
+  if (!Number.isInteger(numeric) || numeric < 1 || (label === "Concurrent downloads" && numeric > 32)) {
+    throw new Error(label === "Concurrent downloads" ? "Concurrent downloads must be between 1 and 32." : `${label} must be a positive integer.`);
   }
   return numeric;
 }
@@ -67,7 +67,7 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
   const [directory, setDirectory] = useState(settings.defaultDownloadDirectory);
   const [defaultSpeedLimit, setDefaultSpeedLimit] = useState(mbps(settings.defaultSpeedLimitBps));
   const [globalSpeedLimit, setGlobalSpeedLimit] = useState(mbps(settings.globalSpeedLimitBps));
-  const [proxyUrl, setProxyUrl] = useState(settings.proxyUrl ?? "");
+  const [maxConcurrent, setMaxConcurrent] = useState(String(settings.maxConcurrentDownloads));
   const [closeToTray, setCloseToTray] = useState(settings.closeToTray ?? true);
   const [notificationsEnabled, setNotificationsEnabled] = useState(
     settings.notificationsEnabled ?? true,
@@ -113,7 +113,7 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
     setDirectory(settings.defaultDownloadDirectory);
     setDefaultSpeedLimit(mbps(settings.defaultSpeedLimitBps));
     setGlobalSpeedLimit(mbps(settings.globalSpeedLimitBps));
-    setProxyUrl(settings.proxyUrl ?? "");
+    setMaxConcurrent(String(settings.maxConcurrentDownloads));
     setCloseToTray(settings.closeToTray ?? true);
     setNotificationsEnabled(settings.notificationsEnabled ?? true);
     setNotificationSound(settings.notificationSound ?? false);
@@ -137,9 +137,7 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
       defaultDownloadDirectory: directory.trim(),
       defaultSpeedLimitBps: parseMbps(defaultSpeedLimit),
       globalSpeedLimitBps: parseMbps(globalSpeedLimit),
-      proxyUrl: proxyUrl.trim() || null,
-      maxConcurrentDownloads: settings.maxConcurrentDownloads,
-      segmentConnections: parsePositiveInt(segmentConnections, "Segment connections") ?? 32,
+      maxConcurrentDownloads: parsePositiveInt(maxConcurrent, "Concurrent downloads") ?? settings.maxConcurrentDownloads,
       autoResumeInterruptedDownloads: settings.autoResumeInterruptedDownloads,
       downloadScheduleEnabled,
       downloadScheduleStartMinute: timeToMinutes(downloadScheduleStart, "Schedule start"),
@@ -437,6 +435,17 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
               inputMode="decimal"
               placeholder="Unlimited"
             />
+          </label>
+
+          <label className="settings-field">
+            <span>Concurrent downloads</span>
+            <input
+              value={maxConcurrent}
+              onChange={(event) => setMaxConcurrent(event.target.value)}
+              inputMode="numeric"
+              placeholder="3"
+            />
+            <small>Queue slots that can run at once, from 1 to 32.</small>
           </label>
         </section>
 
