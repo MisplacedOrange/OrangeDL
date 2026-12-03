@@ -150,7 +150,7 @@ function extractUrls(text: string): string[] {
 
 function csvValue(value: unknown): string {
   const text = value == null ? "" : String(value);
-  return `"${text.replace(/"/g, '""')}"`;
+  return `"${text.includes('"') ? text.replace(/"/g, '""') : text}"`;
 }
 
 function historyCsv(downloads: Download[]): string {
