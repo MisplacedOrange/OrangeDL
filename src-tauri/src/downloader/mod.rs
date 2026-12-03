@@ -2628,7 +2628,7 @@ fn absolute_path(path: PathBuf) -> Result<PathBuf> {
     }
 }
 
-async fn validate_download_url_nonblocking(url: &Url) -> Result<()> {
+pub(crate) async fn validate_download_url_nonblocking(url: &Url) -> Result<()> {
     if !matches!(url.host(), Some(Host::Domain(_))) {
         return validate_download_url(url);
     }
