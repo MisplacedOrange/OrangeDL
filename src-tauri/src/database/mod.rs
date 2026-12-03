@@ -583,6 +583,34 @@ pub async fn get_app_settings(pool: &SqlitePool, app: &AppHandle) -> Result<AppS
     })
 }
 
+pub async fn get_download_defaults(
+    pool: &SqlitePool,
+    app: &AppHandle,
+) -> Result<(String, Option<u64>)> {
+    let rows: Vec<(String, String)> =
+        sqlx::query_as("SELECT key, value FROM settings WHERE key IN (?, ?)")
+            .bind(KEY_DEFAULT_DOWNLOAD_DIRECTORY)
+            .bind(KEY_DEFAULT_SPEED_LIMIT_BPS)
+            .fetch_all(pool)
+            .await?;
+
+    let mut directory = None;
+    let mut default_speed_limit = None;
+    for (key, value) in rows {
+        if key == KEY_DEFAULT_DOWNLOAD_DIRECTORY && !value.trim().is_empty() {
+            directory = Some(value);
+        } else if key == KEY_DEFAULT_SPEED_LIMIT_BPS {
+            default_speed_limit = value.parse::<u64>().ok().filter(|value| *value > 0);
+        }
+    }
+
+    let directory = match directory {
+        Some(value) => value,
+        None => system_download_dir(app)?.to_string_lossy().to_string(),
+    };
+    Ok((directory, default_speed_limit))
+}
+
 pub async fn get_max_concurrent_downloads(pool: &SqlitePool) -> Result<u32> {
     let value = get_setting(pool, KEY_MAX_CONCURRENT_DOWNLOADS)
         .await?

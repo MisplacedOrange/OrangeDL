@@ -408,10 +408,11 @@ impl DownloadManager {
         validate_download_url_nonblocking(&parsed_url).await?;
 
         let id = Uuid::new_v4().to_string();
-        let settings = self.app_settings().await?;
+        let (default_directory, default_speed_limit_bps) =
+            database::get_download_defaults(&self.pool, &self.app).await?;
         let directory = prepare_download_directory(
             request.directory.as_deref(),
-            PathBuf::from(&settings.default_download_directory),
+            PathBuf::from(default_directory),
         )
         .await?;
 
@@ -439,7 +440,7 @@ impl DownloadManager {
             request
                 .speed_limit_bps
                 .filter(|value| *value > 0)
-                .or(settings.default_speed_limit_bps),
+                .or(default_speed_limit_bps),
         );
 
         if let Err(error) = database::insert_download(&self.pool, &download).await {
@@ -810,11 +811,11 @@ impl DownloadManager {
         validate_download_url_nonblocking(&parsed_url).await?;
 
         let id = Uuid::new_v4().to_string();
-        let settings = self.app_settings().await?;
+        let (default_directory, _) = database::get_download_defaults(&self.pool, &self.app).await?;
 
         let directory = prepare_download_directory(
             request.directory.as_deref(),
-            PathBuf::from(&settings.default_download_directory),
+            PathBuf::from(default_directory),
         )
         .await?;
 
