@@ -706,12 +706,23 @@ pub async fn store_validators(
     last_modified: Option<&str>,
 ) -> Result<()> {
     sqlx::query(
-        "UPDATE downloads SET etag = COALESCE(?, etag), last_modified = COALESCE(?, last_modified), updated_at = ? WHERE id = ?",
+        r#"
+        UPDATE downloads
+        SET etag = COALESCE(?, etag),
+            last_modified = COALESCE(?, last_modified),
+            updated_at = ?
+        WHERE id = ?
+          AND ((? IS NOT NULL AND etag IS NOT ?) OR (? IS NOT NULL AND last_modified IS NOT ?))
+        "#,
     )
     .bind(etag)
     .bind(last_modified)
     .bind(now())
     .bind(id)
+    .bind(etag)
+    .bind(etag)
+    .bind(last_modified)
+    .bind(last_modified)
     .execute(pool)
     .await?;
 
