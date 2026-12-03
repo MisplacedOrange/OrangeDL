@@ -37,20 +37,34 @@ interface AddDownloadModalProps {
   onVideoUrl?: (url: string) => void;
 }
 
-const EMPTY_URLS: readonly string[] = [];
+function expandNumericSequence(url: string): string[] {
+  const match = url.match(/\[(\d+)-(\d+)(?::(\d+))?\]/);
+  if (!match || match.index === undefined) return [url];
 
-function canonicalizeUrl(value: string): string {
-  try {
-    return new URL(value.trim()).href;
-  } catch {
-    return value.trim().toLowerCase();
+  const start = Number(match[1]);
+  const end = Number(match[2]);
+  const step = match[3] ? Number(match[3]) : 1;
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end < start || step < 1) {
+    return [url];
   }
+
+  const count = Math.floor((end - start) / step) + 1;
+  if (count > 1000) return [url];
+
+  const width = Math.max(match[1].length, match[2].length);
+  const prefix = url.slice(0, match.index);
+  const suffix = url.slice(match.index + match[0].length);
+  const expanded: string[] = [];
+  for (let value = start; value <= end; value += step) {
+    expanded.push(prefix + String(value).padStart(width, "0") + suffix);
+  }
+  return expanded;
 }
 
 function extractUrls(text: string): string[] {
   const matches = text.match(/https?:\/\/[^\s"'<>]+/gi);
-  if (matches) return matches.map((url) => url.trim());
-  return text.split(/[\n\r]+/).map((l) => l.trim()).filter(Boolean);
+  const extracted = matches ?? text.split(/[\n\r]+/).map((line) => line.trim()).filter(Boolean);
+  return Array.from(new Set(extracted.flatMap((url) => expandNumericSequence(url.trim()))));
 }
 
 export function AddDownloadModal({
@@ -233,7 +247,7 @@ export function AddDownloadModal({
           <div>
             <p className="modal-eyebrow">New transfer</p>
             <h2 id="add-download-title" className="modal-title">Add download</h2>
-            <p className="modal-subtitle mt-1">Paste one or more HTTP/HTTPS links</p>
+            <p className="modal-subtitle mt-1">Paste links or numeric sequences like image[001-100].jpg</p>
           </div>
         </div>
 
