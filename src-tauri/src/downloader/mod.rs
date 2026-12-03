@@ -895,13 +895,8 @@ impl DownloadManager {
             running.intent.store(INTENT_PAUSE, Ordering::SeqCst);
             running.token.cancel();
         }
-        let _ = database::set_all_downloading_and_queued_to_paused(&self.pool).await;
-        for _ in 0..50 {
-            if self.tasks.read().unwrap().is_empty() {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
+        let _ = database::set_all_downloading_to_paused(&self.pool).await;
+        tokio::time::sleep(Duration::from_millis(500)).await;
     }
 
     pub async fn start_video_download(
