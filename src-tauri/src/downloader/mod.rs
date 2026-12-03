@@ -798,7 +798,7 @@ impl DownloadManager {
             running.intent.store(INTENT_PAUSE, Ordering::SeqCst);
             running.token.cancel();
         }
-        let _ = database::set_all_downloading_and_queued_to_paused(&self.pool).await;
+        let _ = database::set_all_downloading_to_paused(&self.pool).await;
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
 

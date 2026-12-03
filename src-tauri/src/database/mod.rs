@@ -465,6 +465,24 @@ pub async fn set_all_downloading_and_queued_to_paused(pool: &SqlitePool) -> Resu
     Ok(ids)
 }
 
+pub async fn set_all_downloading_to_paused(pool: &SqlitePool) -> Result<Vec<String>> {
+    let ids: Vec<String> =
+        sqlx::query_scalar("SELECT id FROM downloads WHERE status = 'downloading'")
+            .fetch_all(pool)
+            .await?;
+
+    if !ids.is_empty() {
+        sqlx::query(
+            "UPDATE downloads SET status = 'paused', speed_bps = 0, updated_at = ? WHERE status = 'downloading'",
+        )
+        .bind(now())
+        .execute(pool)
+        .await?;
+    }
+
+    Ok(ids)
+}
+
 pub async fn set_all_paused_to_queued(pool: &SqlitePool) -> Result<Vec<String>> {
     let ids: Vec<String> = sqlx::query_scalar("SELECT id FROM downloads WHERE status = 'paused'")
         .fetch_all(pool)
