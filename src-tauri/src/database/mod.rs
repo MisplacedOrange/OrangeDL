@@ -728,6 +728,47 @@ pub async fn update_download_filename(pool: &SqlitePool, id: &str, file_name: &s
     Ok(())
 }
 
+pub async fn complete_video_download(
+    pool: &SqlitePool,
+    id: &str,
+    destination: &str,
+    file_name: &str,
+    final_size: u64,
+) -> Result<Option<Download>> {
+    let timestamp = now();
+    sqlx::query(
+        r#"
+        UPDATE downloads
+        SET destination = ?,
+            file_name = ?,
+            total_bytes = ?,
+            downloaded_bytes = ?,
+            speed_bps = 0,
+            status = 'completed',
+            error = NULL,
+            completed_at = COALESCE(completed_at, ?),
+            updated_at = ?
+        WHERE id = ?
+        RETURNING id, url, file_name, destination, temp_path, total_bytes, downloaded_bytes,
+                  status, speed_bps, error, created_at, updated_at, speed_limit_bps,
+                  COALESCE(retry_count, 0) as retry_count,
+                  COALESCE(max_retries, 3) as max_retries,
+                  checksum_sha256
+        "#,
+    )
+    .bind(destination)
+    .bind(file_name)
+    .bind(to_i64(final_size))
+    .bind(to_i64(final_size))
+    .bind(&timestamp)
+    .bind(&timestamp)
+    .bind(id)
+    .try_map(download_from_row)
+    .fetch_optional(pool)
+    .await
+    .map_err(Into::into)
+}
+
 pub async fn update_download_destination(
     pool: &SqlitePool,
     id: &str,
