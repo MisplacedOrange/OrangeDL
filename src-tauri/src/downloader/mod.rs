@@ -883,10 +883,10 @@ impl DownloadManager {
         // Decode only the two fields used by the update check. GitHub release
         // responses include every asset and substantial repository metadata;
         // materializing them as a `Value` allocates memory the caller never reads.
-        let body = tokio::time::timeout(Duration::from_secs(15), response.text())
+        let body = tokio::time::timeout(Duration::from_secs(15), response.bytes())
             .await
             .map_err(|_| DownloadError::Config("update response timed out".into()))??;
-        let value: ReleaseResponse = serde_json::from_str(&body)
+        let value: ReleaseResponse = serde_json::from_slice(&body)
             .map_err(|error| DownloadError::Config(format!("invalid release response: {error}")))?;
         let latest_version = value
             .tag_name
