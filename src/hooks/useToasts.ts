@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2025 MisplacedOrange
 // SPDX-License-Identifier: GPL-3.0-only
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 export type ToastKind = "success" | "error" | "info";
 
@@ -15,8 +15,26 @@ export interface Toast {
 
 export function useToasts() {
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const timersRef = useRef(new Map<string, { fade: number; remove: number }>());
+
+  useEffect(() => {
+    const timers = timersRef.current;
+    return () => {
+      for (const timer of timers.values()) {
+        window.clearTimeout(timer.fade);
+        window.clearTimeout(timer.remove);
+      }
+      timers.clear();
+    };
+  }, []);
 
   const removeToast = useCallback((id: string) => {
+    const timers = timersRef.current.get(id);
+    if (timers) {
+      window.clearTimeout(timers.fade);
+      window.clearTimeout(timers.remove);
+      timersRef.current.delete(id);
+    }
     setToasts((current) => current.filter((toast) => toast.id !== id));
   }, []);
 
@@ -24,12 +42,16 @@ export function useToasts() {
     (toast: Omit<Toast, "id" | "fading">) => {
       const id = crypto.randomUUID();
       setToasts((current) => [...current.slice(-4), { ...toast, id }]);
-      window.setTimeout(() => {
+      const fade = window.setTimeout(() => {
         setToasts((current) =>
           current.map((t) => (t.id === id ? { ...t, fading: true } : t)),
         );
       }, 4200);
-      window.setTimeout(() => removeToast(id), 4400);
+      const remove = window.setTimeout(() => {
+        timersRef.current.delete(id);
+        removeToast(id);
+      }, 4400);
+      timersRef.current.set(id, { fade, remove });
     },
     [removeToast],
   );
