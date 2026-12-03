@@ -46,6 +46,16 @@ export const VideoDownloadModal = memo(function VideoDownloadModal({
   const [submitError, setSubmitError] = useState("");
   const infoRequest = useRef(0);
 
+  const loadVideoInfo = useCallback((videoUrl: string) => {
+    setFetching(true);
+    setFetchError("");
+    orangeApi
+      .fetchVideoInfo(videoUrl)
+      .then((videoInfo) => setInfo(videoInfo))
+      .catch((fetchVideoError) => setFetchError(String(fetchVideoError)))
+      .finally(() => setFetching(false));
+  }, []);
+
   // Check yt-dlp and fetch video info when modal opens
   useEffect(() => {
     if (!open) return;
@@ -85,19 +95,14 @@ export const VideoDownloadModal = memo(function VideoDownloadModal({
       const status = await orangeApi.checkYtdlp();
       setYtdlp(status);
       if (status.found && url) {
-        setFetching(true);
-        orangeApi
-          .fetchVideoInfo(url)
-          .then((i) => setInfo(i))
-          .catch((e) => setFetchError(String(e)))
-          .finally(() => setFetching(false));
+        loadVideoInfo(url);
       }
     } catch (e) {
       setInstallError(String(e));
     } finally {
       setInstalling(false);
     }
-  }, [url]);
+  }, [url, loadVideoInfo]);
 
   const handlePickDirectory = useCallback(async () => {
     try {
