@@ -1201,3 +1201,11 @@
   font-family: var(--font-mono);
   padding: 0;
 }
+
+.file-kind--video { background: #8b5cf6; }
+.file-kind--audio { background: #ec4899; }
+.file-kind--image { background: #06b6d4; }
+.file-kind--archive { background: #f59e0b; }
+.file-kind--document { background: #3b82f6; }
+.file-kind--program { background: #22c55e; }
+.file-kind--other { background: var(--color-text-muted); }

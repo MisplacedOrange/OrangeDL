@@ -25,6 +25,17 @@ interface DownloadCardProps {
   onRename?: (id: string, newName: string) => Promise<void>;
 }
 
+function fileKindModifier(fileName: string): string {
+  const extension = fileName.split(".").pop()?.toLowerCase() ?? "";
+  if (["mp4", "mkv", "avi", "mov", "webm", "m4v"].includes(extension)) return "file-kind--video";
+  if (["mp3", "flac", "wav", "ogg", "opus", "m4a", "aac"].includes(extension)) return "file-kind--audio";
+  if (["jpg", "jpeg", "png", "gif", "webp", "avif", "bmp", "svg"].includes(extension)) return "file-kind--image";
+  if (["zip", "rar", "7z", "tar", "gz", "bz2", "xz", "zst"].includes(extension)) return "file-kind--archive";
+  if (["pdf", "doc", "docx", "txt", "md", "xls", "xlsx", "ppt", "pptx", "csv"].includes(extension)) return "file-kind--document";
+  if (["exe", "msi", "dmg", "pkg", "deb", "rpm", "appimage"].includes(extension)) return "file-kind--program";
+  return "file-kind--other";
+}
+
 export const DownloadCard = memo(function DownloadCard({
   download,
   pinned = false,
@@ -163,7 +174,7 @@ export const DownloadCard = memo(function DownloadCard({
         aria-label={`${download.fileName}, ${statusLabel(download.status)}, ${Math.round(progress)} percent`}
       >
         <div className="download-name-cell">
-          <span className={clsx("file-kind", isComplete && "is-complete")} />
+          <span className={clsx("file-kind", fileKindModifier(download.fileName), isComplete && "is-complete")} />
           <div className="download-name-text">
             <div className="download-title-line">
               <h3 className="download-title truncate">{download.fileName}</h3>
