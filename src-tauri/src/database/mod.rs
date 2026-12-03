@@ -693,6 +693,31 @@ pub async fn get_app_settings(pool: &SqlitePool, app: &AppHandle) -> Result<AppS
     })
 }
 
+pub async fn get_notifications_enabled(pool: &SqlitePool) -> Result<bool> {
+    get_bool_setting(pool, KEY_NOTIFICATIONS_ENABLED, true).await
+}
+
+pub async fn get_completion_preferences(pool: &SqlitePool) -> Result<(bool, bool)> {
+    let rows: Vec<(String, String)> =
+        sqlx::query_as("SELECT key, value FROM settings WHERE key IN (?, ?)")
+            .bind(KEY_NOTIFICATIONS_ENABLED)
+            .bind(KEY_AUTO_OPEN_FOLDER_ON_COMPLETION)
+            .fetch_all(pool)
+            .await?;
+
+    let mut notifications_enabled = true;
+    let mut auto_open_folder = false;
+    for (key, value) in rows {
+        if key == KEY_NOTIFICATIONS_ENABLED {
+            notifications_enabled = value.parse::<bool>().unwrap_or(true);
+        } else if key == KEY_AUTO_OPEN_FOLDER_ON_COMPLETION {
+            auto_open_folder = value.parse::<bool>().unwrap_or(false);
+        }
+    }
+
+    Ok((notifications_enabled, auto_open_folder))
+}
+
 pub async fn get_max_concurrent_downloads(pool: &SqlitePool) -> Result<u32> {
     let value = get_setting(pool, KEY_MAX_CONCURRENT_DOWNLOADS)
         .await?
@@ -1110,7 +1135,6 @@ async fn get_setting(pool: &SqlitePool, key: &str) -> Result<Option<String>> {
     Ok(row)
 }
 
-#[cfg(test)]
 async fn get_bool_setting(pool: &SqlitePool, key: &str, fallback: bool) -> Result<bool> {
     Ok(get_setting(pool, key)
         .await?
