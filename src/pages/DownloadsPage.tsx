@@ -114,6 +114,11 @@ function storedSort(): SortId {
   return sortOptions.some((option) => option.id === value) ? value as SortId : "newest";
 }
 
+function storedFilter(): FilterId {
+  const value = readStoredValue("orangedl.downloadFilter");
+  return filters.some((option) => option.id === value) ? value as FilterId : "all";
+}
+
 function storedCompactMode(): boolean {
   return readStoredValue("orangedl.compactDownloads") === "true";
 }
@@ -265,7 +270,7 @@ export function DownloadsPage({
   const [videoModalUrl, setVideoModalUrl] = useState("");
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
-  const [filter, setFilter] = useState<FilterId>("all");
+  const [filter, setFilter] = useState<FilterId>(storedFilter);
   const [sort, setSort] = useState<SortId>(storedSort);
   const [source, setSource] = useState("all");
   const [compact, setCompact] = useState(storedCompactMode);
@@ -379,6 +384,10 @@ export function DownloadsPage({
   useEffect(() => {
     storeValue("orangedl.downloadSort", sort);
   }, [sort]);
+
+  useEffect(() => {
+    storeValue("orangedl.downloadFilter", filter);
+  }, [filter]);
 
   useEffect(() => {
     storeValue("orangedl.compactDownloads", String(compact));
