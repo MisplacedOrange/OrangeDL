@@ -500,8 +500,8 @@ export function DownloadsPage({
     const text =
       event.dataTransfer.getData("text/uri-list") ||
       event.dataTransfer.getData("text/plain");
-    const match = text.match(/https?:\/\/\S+/i);
-    if (match) openWithUrl(match[0].trim());
+    const urls = extractUrls(text);
+    if (urls.length > 0) openWithUrl(urls.join("\n"));
   }
 
   async function handleImportFile(file: File) {
