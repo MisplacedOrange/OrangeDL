@@ -600,21 +600,114 @@ pub async fn get_global_speed_limit(pool: &SqlitePool) -> Result<Option<u64>> {
         .filter(|value| *value > 0))
 }
 
-pub async fn set_default_download_directory(pool: &SqlitePool, directory: &str) -> Result<()> {
-    set_setting(pool, KEY_DEFAULT_DOWNLOAD_DIRECTORY, directory).await
-}
-
-pub async fn set_default_speed_limit(
+pub async fn save_app_settings(
     pool: &SqlitePool,
-    speed_limit_bps: Option<u64>,
+    settings: &AppSettings,
+    default_download_directory: &str,
 ) -> Result<()> {
-    set_optional_u64(pool, KEY_DEFAULT_SPEED_LIMIT_BPS, speed_limit_bps).await
+    let entries: [(&str, Option<String>); 14] = [
+        (
+            KEY_DEFAULT_DOWNLOAD_DIRECTORY,
+            Some(default_download_directory.to_owned()),
+        ),
+        (
+            KEY_DEFAULT_SPEED_LIMIT_BPS,
+            settings
+                .default_speed_limit_bps
+                .filter(|value| *value > 0)
+                .map(|value| value.to_string()),
+        ),
+        (
+            KEY_GLOBAL_SPEED_LIMIT_BPS,
+            settings
+                .global_speed_limit_bps
+                .filter(|value| *value > 0)
+                .map(|value| value.to_string()),
+        ),
+        (
+            KEY_MAX_CONCURRENT_DOWNLOADS,
+            Some(settings.max_concurrent_downloads.max(1).to_string()),
+        ),
+        (
+            KEY_AUTO_RESUME_INTERRUPTED,
+            Some(settings.auto_resume_interrupted_downloads.to_string()),
+        ),
+        (KEY_CLOSE_TO_TRAY, Some(settings.close_to_tray.to_string())),
+        (
+            KEY_NOTIFICATIONS_ENABLED,
+            Some(settings.notifications_enabled.to_string()),
+        ),
+        (
+            KEY_NOTIFICATION_SOUND,
+            Some(settings.notification_sound.to_string()),
+        ),
+        (
+            KEY_BACKGROUND_UPDATE_NOTIFICATIONS,
+            Some(settings.background_update_notifications.to_string()),
+        ),
+        (
+            KEY_AUTO_OPEN_FOLDER_ON_COMPLETION,
+            Some(settings.auto_open_folder_on_completion.to_string()),
+        ),
+        (
+            KEY_HISTORY_RETENTION_DAYS,
+            settings
+                .history_retention_days
+                .filter(|value| *value > 0)
+                .map(|value| value.to_string()),
+        ),
+        (
+            KEY_HISTORY_MAX_ROWS,
+            settings
+                .history_max_rows
+                .filter(|value| *value > 0)
+                .map(|value| value.to_string()),
+        ),
+        (
+            KEY_FIRST_RUN_COMPLETED,
+            Some(settings.first_run_completed.to_string()),
+        ),
+        (KEY_THEME, Some(settings.theme.clone())),
+    ];
+
+    let mut transaction = pool.begin().await?;
+    for (key, value) in entries {
+        match value {
+            Some(value) => {
+                sqlx::query(
+                    r#"
+                    INSERT INTO settings (key, value, updated_at)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT(key) DO UPDATE SET
+                        value = excluded.value,
+                        updated_at = excluded.updated_at
+                    "#,
+                )
+                .bind(key)
+                .bind(value)
+                .bind(now())
+                .execute(&mut *transaction)
+                .await?;
+            }
+            None => {
+                sqlx::query("DELETE FROM settings WHERE key = ?")
+                    .bind(key)
+                    .execute(&mut *transaction)
+                    .await?;
+            }
+        }
+    }
+    transaction.commit().await?;
+
+    Ok(())
 }
 
+#[cfg(test)]
 pub async fn set_global_speed_limit(pool: &SqlitePool, speed_limit_bps: Option<u64>) -> Result<()> {
     set_optional_u64(pool, KEY_GLOBAL_SPEED_LIMIT_BPS, speed_limit_bps).await
 }
 
+#[cfg(test)]
 pub async fn set_max_concurrent_downloads(pool: &SqlitePool, value: u32) -> Result<()> {
     set_setting(
         pool,
@@ -624,49 +717,19 @@ pub async fn set_max_concurrent_downloads(pool: &SqlitePool, value: u32) -> Resu
     .await
 }
 
-pub async fn set_auto_resume_interrupted(pool: &SqlitePool, value: bool) -> Result<()> {
-    set_setting(
-        pool,
-        KEY_AUTO_RESUME_INTERRUPTED,
-        if value { "true" } else { "false" },
-    )
-    .await
-}
-
-pub async fn set_close_to_tray(pool: &SqlitePool, value: bool) -> Result<()> {
-    set_bool_setting(pool, KEY_CLOSE_TO_TRAY, value).await
-}
-
+#[cfg(test)]
 pub async fn set_notifications_enabled(pool: &SqlitePool, value: bool) -> Result<()> {
     set_bool_setting(pool, KEY_NOTIFICATIONS_ENABLED, value).await
 }
 
-pub async fn set_notification_sound(pool: &SqlitePool, value: bool) -> Result<()> {
-    set_bool_setting(pool, KEY_NOTIFICATION_SOUND, value).await
-}
-
-pub async fn set_background_update_notifications(pool: &SqlitePool, value: bool) -> Result<()> {
-    set_bool_setting(pool, KEY_BACKGROUND_UPDATE_NOTIFICATIONS, value).await
-}
-
-pub async fn set_auto_open_folder_on_completion(pool: &SqlitePool, value: bool) -> Result<()> {
-    set_bool_setting(pool, KEY_AUTO_OPEN_FOLDER_ON_COMPLETION, value).await
-}
-
+#[cfg(test)]
 pub async fn set_history_retention_days(pool: &SqlitePool, value: Option<u32>) -> Result<()> {
     set_optional_u32(pool, KEY_HISTORY_RETENTION_DAYS, value).await
 }
 
+#[cfg(test)]
 pub async fn set_history_max_rows(pool: &SqlitePool, value: Option<u32>) -> Result<()> {
     set_optional_u32(pool, KEY_HISTORY_MAX_ROWS, value).await
-}
-
-pub async fn set_first_run_completed(pool: &SqlitePool, value: bool) -> Result<()> {
-    set_bool_setting(pool, KEY_FIRST_RUN_COMPLETED, value).await
-}
-
-pub async fn set_theme(pool: &SqlitePool, theme: &str) -> Result<()> {
-    set_setting(pool, KEY_THEME, theme).await
 }
 
 pub async fn get_download_validators(
@@ -849,6 +912,7 @@ async fn get_u32_setting(pool: &SqlitePool, key: &str) -> Result<Option<u32>> {
         .filter(|value| *value > 0))
 }
 
+#[cfg(test)]
 async fn set_setting(pool: &SqlitePool, key: &str, value: &str) -> Result<()> {
     sqlx::query(
         r#"
@@ -868,10 +932,12 @@ async fn set_setting(pool: &SqlitePool, key: &str, value: &str) -> Result<()> {
     Ok(())
 }
 
+#[cfg(test)]
 async fn set_bool_setting(pool: &SqlitePool, key: &str, value: bool) -> Result<()> {
     set_setting(pool, key, if value { "true" } else { "false" }).await
 }
 
+#[cfg(test)]
 async fn set_optional_u64(pool: &SqlitePool, key: &str, value: Option<u64>) -> Result<()> {
     match value.filter(|value| *value > 0) {
         Some(value) => set_setting(pool, key, &value.to_string()).await,
@@ -879,6 +945,7 @@ async fn set_optional_u64(pool: &SqlitePool, key: &str, value: Option<u64>) -> R
     }
 }
 
+#[cfg(test)]
 async fn set_optional_u32(pool: &SqlitePool, key: &str, value: Option<u32>) -> Result<()> {
     match value.filter(|value| *value > 0) {
         Some(value) => set_setting(pool, key, &value.to_string()).await,
@@ -886,6 +953,7 @@ async fn set_optional_u32(pool: &SqlitePool, key: &str, value: Option<u32>) -> R
     }
 }
 
+#[cfg(test)]
 async fn delete_setting(pool: &SqlitePool, key: &str) -> Result<()> {
     sqlx::query("DELETE FROM settings WHERE key = ?")
         .bind(key)
