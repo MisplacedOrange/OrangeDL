@@ -1206,21 +1206,12 @@
   padding: 0;
 }
 
-
-.download-header-sort {
-  appearance: none;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  letter-spacing: inherit;
-  text-transform: inherit;
-  text-align: left;
-  padding: 0;
-  cursor: pointer;
-}
-
-.download-header-sort:hover,
-.download-header-sort.active {
+.modal-warning {
+  border: 1px solid color-mix(in srgb, var(--color-warning, #d97706) 45%, transparent);
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--color-warning, #d97706) 12%, transparent);
   color: var(--color-text-primary);
+  padding: 8px 10px;
+  font-size: 12px;
+  font-weight: 700;
 }
