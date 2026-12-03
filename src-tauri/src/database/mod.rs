@@ -483,20 +483,22 @@ pub async fn set_all_paused_to_queued(pool: &SqlitePool) -> Result<Vec<String>> 
 }
 
 pub async fn set_all_failed_to_queued(pool: &SqlitePool) -> Result<Vec<String>> {
-    let ids: Vec<String> = sqlx::query_scalar("SELECT id FROM downloads WHERE status = 'failed'")
-        .fetch_all(pool)
-        .await?;
-
-    if !ids.is_empty() {
-        sqlx::query(
-            "UPDATE downloads SET status = 'queued', error = NULL, retry_count = 0, next_retry_at = NULL, updated_at = ? WHERE status = 'failed'",
-        )
-        .bind(now())
-        .execute(pool)
-        .await?;
-    }
-
-    Ok(ids)
+    sqlx::query_scalar(
+        r#"
+        UPDATE downloads
+        SET status = 'queued',
+            error = NULL,
+            retry_count = 0,
+            next_retry_at = NULL,
+            updated_at = ?
+        WHERE status = 'failed'
+        RETURNING id
+        "#,
+    )
+    .bind(now())
+    .fetch_all(pool)
+    .await
+    .map_err(Into::into)
 }
 
 pub async fn delete_downloads_by_status(
