@@ -77,6 +77,7 @@ export interface AppSettings {
   defaultSpeedLimitBps: number | null;
   globalSpeedLimitBps: number | null;
   maxConcurrentDownloads: number;
+  defaultMaxRetries: number;
   autoResumeInterruptedDownloads: boolean;
   closeToTray: boolean;
   notificationsEnabled: boolean;

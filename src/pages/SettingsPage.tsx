@@ -63,6 +63,9 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
   const [autoOpenFolder, setAutoOpenFolder] = useState(
     settings.autoOpenFolderOnCompletion ?? false,
   );
+  const [defaultMaxRetries, setDefaultMaxRetries] = useState(
+    String(settings.defaultMaxRetries ?? 3),
+  );
   const [historyRetentionDays, setHistoryRetentionDays] = useState(
     settings.historyRetentionDays ? String(settings.historyRetentionDays) : "",
   );
@@ -96,6 +99,7 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
     setNotificationSound(settings.notificationSound ?? false);
     setBackgroundUpdateNotifications(settings.backgroundUpdateNotifications ?? false);
     setAutoOpenFolder(settings.autoOpenFolderOnCompletion ?? false);
+    setDefaultMaxRetries(String(settings.defaultMaxRetries ?? 3));
     setHistoryRetentionDays(settings.historyRetentionDays ? String(settings.historyRetentionDays) : "");
     setHistoryMaxRows(settings.historyMaxRows ? String(settings.historyMaxRows) : "");
     setTheme(settings.theme);
@@ -113,6 +117,7 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
       defaultSpeedLimitBps: parseMbps(defaultSpeedLimit),
       globalSpeedLimitBps: parseMbps(globalSpeedLimit),
       maxConcurrentDownloads: settings.maxConcurrentDownloads,
+      defaultMaxRetries: parsePositiveInt(defaultMaxRetries, "Default retry count") ?? 3,
       autoResumeInterruptedDownloads: settings.autoResumeInterruptedDownloads,
       closeToTray,
       notificationsEnabled,
@@ -153,6 +158,7 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
         defaultSpeedLimitBps: parsed.defaultSpeedLimitBps ?? null,
         globalSpeedLimitBps: parsed.globalSpeedLimitBps ?? null,
         maxConcurrentDownloads: parsed.maxConcurrentDownloads ?? settings.maxConcurrentDownloads,
+        defaultMaxRetries: parsed.defaultMaxRetries ?? settings.defaultMaxRetries,
         autoResumeInterruptedDownloads: parsed.autoResumeInterruptedDownloads ?? settings.autoResumeInterruptedDownloads,
         closeToTray: parsed.closeToTray ?? settings.closeToTray,
         notificationsEnabled: parsed.notificationsEnabled ?? settings.notificationsEnabled,
@@ -194,6 +200,7 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
     setNotificationSound(false);
     setBackgroundUpdateNotifications(false);
     setAutoOpenFolder(false);
+    setDefaultMaxRetries("3");
     setHistoryRetentionDays("");
     setHistoryMaxRows("");
   }
@@ -276,6 +283,16 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
               onChange={(event) => setAutoOpenFolder(event.target.checked)}
             />
             <span>Open containing folder when a download completes</span>
+          </label>
+
+          <label className="settings-field">
+            <span>Default retry count</span>
+            <input
+              value={defaultMaxRetries}
+              onChange={(event) => setDefaultMaxRetries(event.target.value)}
+              inputMode="numeric"
+              placeholder="3"
+            />
           </label>
 
           <label className="settings-field settings-field--checkbox">

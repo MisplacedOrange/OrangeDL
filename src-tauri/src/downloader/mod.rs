@@ -377,6 +377,7 @@ impl DownloadManager {
         .await?;
         database::set_max_concurrent_downloads(&self.pool, settings.max_concurrent_downloads)
             .await?;
+        database::set_default_max_retries(&self.pool, settings.default_max_retries).await?;
         self.notify.notify_one();
         database::set_auto_resume_interrupted(
             &self.pool,
@@ -426,7 +427,7 @@ impl DownloadManager {
         let destination = reserve_unique_destination(&directory, &file_name).await?;
         let temp_path = part_path_for(&destination);
 
-        let download = Download::new(
+        let mut download = Download::new(
             id.clone(),
             parsed_url.to_string(),
             destination
@@ -441,6 +442,8 @@ impl DownloadManager {
                 .filter(|value| *value > 0)
                 .or(settings.default_speed_limit_bps),
         );
+
+        download.max_retries = settings.default_max_retries.max(1);
 
         if let Err(error) = database::insert_download(&self.pool, &download).await {
             release_destination_claim(&temp_path).await;
