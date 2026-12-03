@@ -430,6 +430,7 @@ export function DownloadsPage({
   const visibleDownloads = useMemo(() => {
     const needle = deferredSearch.trim().toLowerCase();
     const matches = downloads.filter((download) => {
+      const searchText = needle ? downloadSearchText(download) : null;
       const matchesSearch =
         !needle ||
         downloadSearchText(download).includes(needle);
