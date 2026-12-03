@@ -21,7 +21,7 @@ use sqlx::SqlitePool;
 use std::collections::HashMap;
 use std::net::{IpAddr, ToSocketAddrs};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
@@ -202,6 +202,7 @@ pub struct DownloadManager {
     tasks: Arc<RwLock<HashMap<String, RunningDownload>>>,
     progress_tx: ProgressSender,
     notify: Arc<Notify>,
+    close_to_tray: AtomicBool,
 }
 
 impl DownloadManager {
@@ -310,7 +311,12 @@ impl DownloadManager {
             tasks: Arc::new(RwLock::new(HashMap::new())),
             progress_tx,
             notify: Arc::new(Notify::new()),
+            close_to_tray: AtomicBool::new(true),
         }
+    }
+
+    pub fn close_to_tray_enabled(&self) -> bool {
+        self.close_to_tray.load(Ordering::Relaxed)
     }
 
     pub fn notify(&self) -> Arc<Notify> {
@@ -335,6 +341,8 @@ impl DownloadManager {
 
     pub async fn initialize(&self) -> Result<()> {
         let settings = database::get_app_settings(&self.pool, &self.app).await?;
+        self.close_to_tray
+            .store(settings.close_to_tray, Ordering::Relaxed);
         database::reset_interrupted(&self.pool, settings.auto_resume_interrupted_downloads).await?;
         database::cleanup_history(
             &self.pool,
@@ -400,7 +408,10 @@ impl DownloadManager {
         database::set_history_max_rows(&self.pool, settings.history_max_rows).await?;
         database::set_first_run_completed(&self.pool, settings.first_run_completed).await?;
         database::set_theme(&self.pool, &settings.theme).await?;
-        database::get_app_settings(&self.pool, &self.app).await
+        let updated = database::get_app_settings(&self.pool, &self.app).await?;
+        self.close_to_tray
+            .store(updated.close_to_tray, Ordering::Relaxed);
+        Ok(updated)
     }
 
     pub async fn start_download(&self, request: StartDownloadRequest) -> Result<Download> {

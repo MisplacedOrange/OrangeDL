@@ -86,10 +86,7 @@ pub fn run() {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 let close_to_tray = window
                     .try_state::<AppState>()
-                    .and_then(|state| {
-                        tauri::async_runtime::block_on(state.manager.app_settings()).ok()
-                    })
-                    .map(|settings| settings.close_to_tray)
+                    .map(|state| state.manager.close_to_tray_enabled())
                     .unwrap_or(true);
 
                 api.prevent_close();
