@@ -76,7 +76,7 @@ interface DownloadsPageProps {
 // --- Constants & utilities ---------------------------------------------------
 
 type FilterId = "all" | "active" | "completed" | "failed";
-type SortId = "newest" | "oldest" | "name" | "size" | "progress";
+type SortId = "newest" | "oldest" | "name" | "size" | "progress" | "eta";
 
 const filters: Array<{ id: FilterId; label: string }> = [
   { id: "all", label: "All" },
@@ -91,6 +91,7 @@ const sortOptions: Array<{ id: SortId; label: string }> = [
   { id: "name", label: "Name A–Z" },
   { id: "size", label: "Largest first" },
   { id: "progress", label: "Progress" },
+  { id: "eta", label: "Time remaining" },
 ];
 
 function readStoredValue(key: string): string | null {
@@ -347,6 +348,9 @@ export function DownloadsPage({
       if (sort === "name") return filenameCollator.compare(a.fileName, b.fileName);
       if (sort === "size") return (b.totalBytes ?? -1) - (a.totalBytes ?? -1);
       if (sort === "progress") return b.progress - a.progress;
+      if (sort === "eta") {
+        return (a.etaSeconds ?? Number.MAX_SAFE_INTEGER) - (b.etaSeconds ?? Number.MAX_SAFE_INTEGER);
+      }
       return createdAtMillis(b) - createdAtMillis(a);
     });
   }, [activeSource, downloads, filter, deferredSearch, pinnedIds, sort]);
