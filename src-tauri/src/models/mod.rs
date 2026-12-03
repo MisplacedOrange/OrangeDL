@@ -64,6 +64,8 @@ pub struct StartDownloadRequest {
     pub directory: Option<String>,
     #[serde(default)]
     pub speed_limit_bps: Option<u64>,
+    #[serde(default)]
+    pub checksum_sha256: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

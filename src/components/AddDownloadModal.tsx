@@ -55,6 +55,7 @@ export function AddDownloadModal({
   const [fileName, setFileName] = useState("");
   const [directory, setDirectory] = useState(defaultDirectory);
   const [speedLimit, setSpeedLimit] = useState("");
+  const [checksum, setChecksum] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [preflight, setPreflight] = useState<PreflightResult | null>(null);
@@ -83,6 +84,7 @@ export function AddDownloadModal({
       setFileName("");
       setDirectory(defaultDirectory);
       setSpeedLimit("");
+      setChecksum("");
       setError("");
       setPreflight(null);
     }
@@ -170,6 +172,12 @@ export function AddDownloadModal({
       return;
     }
 
+    const checksumSha256 = checksum.trim().toLowerCase();
+    if (checksumSha256 && !/^[0-9a-f]{64}$/.test(checksumSha256)) {
+      setError("SHA-256 checksum must be 64 hexadecimal characters.");
+      return;
+    }
+
     setSubmitting(true);
     try {
       const requests: StartDownloadRequest[] = urls.map((url) => ({
@@ -177,12 +185,14 @@ export function AddDownloadModal({
         fileName: !isMulti && fileName.trim() ? fileName.trim() : null,
         directory: directory.trim() || null,
         speedLimitBps,
+        checksumSha256: !isMulti && checksumSha256 ? checksumSha256 : null,
       }));
       await onSubmit(requests);
       setUrlText("");
       setFileName("");
       setDirectory(defaultDirectory);
       setSpeedLimit("");
+      setChecksum("");
       onClose();
     } catch (submitError) {
       setError(String(submitError));
@@ -280,6 +290,18 @@ export function AddDownloadModal({
                 className="field-input h-12 text-sm"
                 placeholder={defaultSpeedLimitBps ? `Default ${(defaultSpeedLimitBps / 1024 / 1024).toFixed(1)}` : "Unlimited"}
                 aria-label="Speed limit in megabytes per second"
+              />
+            </label>
+
+            <label className="col-span-2 block">
+              <span className="field-label">SHA-256 checksum (optional)</span>
+              <input
+                value={checksum}
+                onChange={(event) => setChecksum(event.target.value)}
+                className="field-input h-12 font-mono text-xs"
+                placeholder="Verify completed bytes against a 64-character hash"
+                aria-label="Expected SHA-256 checksum"
+                spellCheck={false}
               />
             </label>
           </div>

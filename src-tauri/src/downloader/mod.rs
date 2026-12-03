@@ -426,7 +426,21 @@ impl DownloadManager {
         let destination = reserve_unique_destination(&directory, &file_name).await?;
         let temp_path = part_path_for(&destination);
 
-        let download = Download::new(
+        let checksum_sha256 = request
+            .checksum_sha256
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_ascii_lowercase);
+        if let Some(checksum) = &checksum_sha256 {
+            if checksum.len() != 64 || !checksum.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+                return Err(DownloadError::Config(
+                    "SHA-256 checksum must be 64 hexadecimal characters".to_owned(),
+                ));
+            }
+        }
+
+        let mut download = Download::new(
             id.clone(),
             parsed_url.to_string(),
             destination
@@ -441,6 +455,7 @@ impl DownloadManager {
                 .filter(|value| *value > 0)
                 .or(settings.default_speed_limit_bps),
         );
+        download.checksum_sha256 = checksum_sha256;
 
         if let Err(error) = database::insert_download(&self.pool, &download).await {
             release_destination_claim(&temp_path).await;
