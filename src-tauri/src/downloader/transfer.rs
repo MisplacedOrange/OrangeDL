@@ -10,13 +10,13 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 use tokio::fs::OpenOptions;
-use tokio::io::{AsyncSeekExt, AsyncWriteExt};
+use tokio::io::{AsyncSeekExt, AsyncWriteExt, BufWriter};
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
 pub(super) const SEGMENTED_MIN_SIZE: u64 = 1024 * 1024;
-pub(super) const WRITE_BUFFER_SIZE: usize = 32 * 1024;
+pub(super) const WRITE_BUFFER_SIZE: usize = 64 * 1024;
 
 const MIN_CHUNK_SIZE: u64 = 256 * 1024;
 const MAX_CHUNK_SIZE: u64 = 8 * 1024 * 1024;
@@ -440,6 +440,7 @@ async fn download_chunk(
         }
     }
 
+    let mut file = BufWriter::with_capacity(WRITE_BUFFER_SIZE, file);
     file.seek(std::io::SeekFrom::Start(start)).await?;
 
     let mut stream = response.bytes_stream();
