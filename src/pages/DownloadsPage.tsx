@@ -4,7 +4,7 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { clsx } from "clsx";
-import { AddDownloadModal } from "../components/AddDownloadModal";
+import { AddDownloadModal, extractUrls } from "../components/AddDownloadModal";
 import { VideoDownloadModal } from "../components/VideoDownloadModal";
 import { DownloadCard } from "../components/DownloadCard";
 import type {
@@ -142,10 +142,6 @@ function downloadSourceName(download: Download): string {
   const name = sourceName(download.url);
   sourceNameCache.set(download, name);
   return name;
-}
-
-function extractUrls(text: string): string[] {
-  return Array.from(new Set(text.match(/https?:\/\/[^\s"'<>]+/gi) ?? []));
 }
 
 function csvValue(value: unknown): string {
