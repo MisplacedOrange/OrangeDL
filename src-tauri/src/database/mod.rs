@@ -769,6 +769,28 @@ pub async fn set_download_checksum(
     get_download(pool, id).await
 }
 
+pub async fn get_history_cleanup_options(pool: &SqlitePool) -> Result<(Option<u32>, Option<u32>)> {
+    let rows: Vec<(String, String)> =
+        sqlx::query_as("SELECT key, value FROM settings WHERE key IN (?, ?)")
+            .bind(KEY_HISTORY_RETENTION_DAYS)
+            .bind(KEY_HISTORY_MAX_ROWS)
+            .fetch_all(pool)
+            .await?;
+
+    let mut retention_days = None;
+    let mut max_rows = None;
+    for (key, value) in rows {
+        let parsed = value.parse::<u32>().ok().filter(|value| *value > 0);
+        if key == KEY_HISTORY_RETENTION_DAYS {
+            retention_days = parsed;
+        } else if key == KEY_HISTORY_MAX_ROWS {
+            max_rows = parsed;
+        }
+    }
+
+    Ok((retention_days, max_rows))
+}
+
 pub async fn cleanup_history(
     pool: &SqlitePool,
     retention_days: Option<u32>,
