@@ -909,13 +909,8 @@ impl DownloadManager {
     }
 
     pub async fn cleanup_history(&self) -> Result<Vec<String>> {
-        let settings = self.app_settings().await?;
-        database::cleanup_history(
-            &self.pool,
-            settings.history_retention_days,
-            settings.history_max_rows,
-        )
-        .await
+        let (retention_days, max_rows) = database::get_history_cleanup_options(&self.pool).await?;
+        database::cleanup_history(&self.pool, retention_days, max_rows).await
     }
 
     pub async fn graceful_shutdown(&self) {
