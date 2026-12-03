@@ -648,29 +648,68 @@ pub async fn get_app_settings(pool: &SqlitePool, app: &AppHandle) -> Result<AppS
     let rows: Vec<(String, String)> = sqlx::query_as("SELECT key, value FROM settings")
         .fetch_all(pool)
         .await?;
-    let values: HashMap<String, String> = rows.into_iter().collect();
 
-    let get = |key: &str| values.get(key).map(String::as_str);
-    let get_bool = |key: &str, fallback: bool| {
-        get(key)
-            .and_then(|value| value.parse::<bool>().ok())
-            .unwrap_or(fallback)
-    };
-    let get_u32 = |key: &str| {
-        get(key)
-            .and_then(|value| value.parse::<u32>().ok())
-            .filter(|value| *value > 0)
-    };
-    let get_u64 = |key: &str| {
-        get(key)
-            .and_then(|value| value.parse::<u64>().ok())
-            .filter(|value| *value > 0)
-    };
+    let mut default_download_directory = None;
+    let mut default_speed_limit_bps = None;
+    let mut global_speed_limit_bps = None;
+    let mut max_concurrent_downloads = None;
+    let mut auto_resume_interrupted_downloads = false;
+    let mut close_to_tray = true;
+    let mut notifications_enabled = true;
+    let mut notification_sound = false;
+    let mut background_update_notifications = false;
+    let mut auto_open_folder_on_completion = false;
+    let mut history_retention_days = None;
+    let mut history_max_rows = None;
+    let mut first_run_completed = false;
+    let mut theme = None;
 
-    let default_download_directory = match get(KEY_DEFAULT_DOWNLOAD_DIRECTORY) {
-        Some(value) if !value.trim().is_empty() => value.to_owned(),
+    for (key, value) in rows {
+        match key.as_str() {
+            KEY_DEFAULT_DOWNLOAD_DIRECTORY => default_download_directory = Some(value),
+            KEY_DEFAULT_SPEED_LIMIT_BPS => {
+                default_speed_limit_bps = value.parse::<u64>().ok().filter(|value| *value > 0)
+            }
+            KEY_GLOBAL_SPEED_LIMIT_BPS => {
+                global_speed_limit_bps = value.parse::<u64>().ok().filter(|value| *value > 0)
+            }
+            KEY_MAX_CONCURRENT_DOWNLOADS => {
+                max_concurrent_downloads = value.parse::<u32>().ok().filter(|value| *value > 0)
+            }
+            KEY_AUTO_RESUME_INTERRUPTED => {
+                auto_resume_interrupted_downloads = value.parse::<bool>().unwrap_or(false)
+            }
+            KEY_CLOSE_TO_TRAY => close_to_tray = value.parse::<bool>().unwrap_or(true),
+            KEY_NOTIFICATIONS_ENABLED => {
+                notifications_enabled = value.parse::<bool>().unwrap_or(true)
+            }
+            KEY_NOTIFICATION_SOUND => notification_sound = value.parse::<bool>().unwrap_or(false),
+            KEY_BACKGROUND_UPDATE_NOTIFICATIONS => {
+                background_update_notifications = value.parse::<bool>().unwrap_or(false)
+            }
+            KEY_AUTO_OPEN_FOLDER_ON_COMPLETION => {
+                auto_open_folder_on_completion = value.parse::<bool>().unwrap_or(false)
+            }
+            KEY_HISTORY_RETENTION_DAYS => {
+                history_retention_days = value.parse::<u32>().ok().filter(|value| *value > 0)
+            }
+            KEY_HISTORY_MAX_ROWS => {
+                history_max_rows = value.parse::<u32>().ok().filter(|value| *value > 0)
+            }
+            KEY_FIRST_RUN_COMPLETED => first_run_completed = value.parse::<bool>().unwrap_or(false),
+            KEY_THEME => theme = Some(value),
+            _ => {}
+        }
+    }
+
+    let default_download_directory = match default_download_directory {
+        Some(value) if !value.trim().is_empty() => value,
         _ => system_download_dir(app)?.to_string_lossy().to_string(),
     };
+    let theme = theme
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| DEFAULT_THEME.to_owned());
 
     Ok(AppSettings {
         default_download_directory,
