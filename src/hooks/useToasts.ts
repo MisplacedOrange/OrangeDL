@@ -29,6 +29,12 @@ export function useToasts() {
   }, []);
 
   const removeToast = useCallback((id: string) => {
+    const timers = timersRef.current.get(id);
+    if (timers) {
+      window.clearTimeout(timers.fade);
+      window.clearTimeout(timers.remove);
+      timersRef.current.delete(id);
+    }
     setToasts((current) => {
       if (!current.some((toast) => toast.id === id)) return current;
       return current.filter((toast) => toast.id !== id);
@@ -39,7 +45,7 @@ export function useToasts() {
     (toast: Omit<Toast, "id" | "fading">) => {
       const id = crypto.randomUUID();
       setToasts((current) => [...current.slice(-4), { ...toast, id }]);
-      window.setTimeout(() => {
+      const fade = window.setTimeout(() => {
         setToasts((current) => {
           let changed = false;
           const next = current.map((toast) => {

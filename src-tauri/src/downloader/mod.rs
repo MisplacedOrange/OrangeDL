@@ -24,7 +24,7 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::net::{IpAddr, ToSocketAddrs};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, AtomicU8, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
@@ -49,6 +49,7 @@ type ProgressSender = mpsc::Sender<DownloadEvent>;
 const MAX_REDIRECTS: usize = 10;
 const MAX_IDLE_CONNECTIONS_PER_HOST: usize = 32;
 const PROGRESS_INTERVAL_MS: u64 = 750;
+const PROGRESS_PERSIST_INTERVAL: Duration = Duration::from_millis(3000);
 static PROGRESS_PERSIST_COUNTER: AtomicUsize = AtomicUsize::new(0);
 const STALL_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_FILE_NAME_CHARS: usize = 180;
@@ -232,6 +233,9 @@ pub struct DownloadManager {
     notify: Arc<Notify>,
     host_limiters: Arc<RwLock<HashMap<String, Arc<Semaphore>>>>,
     start_insert_lock: Mutex<()>,
+    close_to_tray: AtomicBool,
+    global_speed_limit_bps: Arc<AtomicU64>,
+    max_concurrent_downloads: AtomicU32,
 }
 
 impl DownloadManager {
@@ -343,7 +347,14 @@ impl DownloadManager {
             notify: Arc::new(Notify::new()),
             host_limiters: Arc::new(RwLock::new(HashMap::new())),
             start_insert_lock: Mutex::new(()),
+            close_to_tray: AtomicBool::new(true),
+            global_speed_limit_bps: Arc::new(AtomicU64::new(GLOBAL_LIMIT_UNLOADED)),
+            max_concurrent_downloads: AtomicU32::new(3),
         }
+    }
+
+    pub fn max_concurrent_downloads(&self) -> u32 {
+        self.max_concurrent_downloads.load(Ordering::Relaxed)
     }
 
     pub fn close_to_tray_enabled(&self) -> bool {
@@ -396,6 +407,10 @@ impl DownloadManager {
             settings.global_speed_limit_bps.unwrap_or(0),
             Ordering::Relaxed,
         );
+        self.close_to_tray
+            .store(settings.close_to_tray, Ordering::Relaxed);
+        self.max_concurrent_downloads
+            .store(settings.max_concurrent_downloads, Ordering::Relaxed);
         database::reset_interrupted(&self.pool, settings.auto_resume_interrupted_downloads).await?;
         database::cleanup_history(
             &self.pool,
@@ -476,6 +491,14 @@ impl DownloadManager {
 
         database::save_app_settings(&self.pool, &normalized).await?;
         *self.client.write() = client;
+        self.global_speed_limit_bps.store(
+            normalized.global_speed_limit_bps.unwrap_or(0),
+            Ordering::Relaxed,
+        );
+        self.close_to_tray
+            .store(normalized.close_to_tray, Ordering::Relaxed);
+        self.max_concurrent_downloads
+            .store(normalized.max_concurrent_downloads, Ordering::Relaxed);
         self.notify.notify_one();
         database::get_app_settings(&self.pool, &self.app).await
     }
@@ -485,7 +508,7 @@ impl DownloadManager {
 
         let normalized_url = parsed_url.to_string();
         let id = Uuid::new_v4().to_string();
-        let (default_directory, default_speed_limit_bps) =
+        let (default_directory, default_speed_limit_bps, categorize_downloads) =
             database::get_download_defaults(&self.pool, &self.app).await?;
         let directory = prepare_download_directory(
             request.directory.as_deref(),
@@ -501,7 +524,7 @@ impl DownloadManager {
             .map(ToOwned::to_owned)
             .unwrap_or_else(|| guess_file_name(&parsed_url, &id));
         let file_name = sanitize_file_name(&guessed_name, &id);
-        let directory = if settings.categorize_downloads_by_type
+        let directory = if categorize_downloads
             && request
                 .directory
                 .as_deref()
@@ -930,7 +953,8 @@ impl DownloadManager {
         validate_download_url_nonblocking(&parsed_url).await?;
 
         let id = Uuid::new_v4().to_string();
-        let (default_directory, _) = database::get_download_defaults(&self.pool, &self.app).await?;
+        let (default_directory, _, categorize_downloads) =
+            database::get_download_defaults(&self.pool, &self.app).await?;
 
         let directory = prepare_download_directory(
             request.directory.as_deref(),
@@ -938,7 +962,7 @@ impl DownloadManager {
         )
         .await?;
 
-        let directory = if settings.categorize_downloads_by_type {
+        let directory = if categorize_downloads {
             let categorized = directory.join("Videos");
             tokio::fs::create_dir_all(&categorized).await?;
             categorized
@@ -1033,6 +1057,7 @@ impl DownloadManager {
                         pool,
                         progress_tx,
                         control,
+                        Arc::clone(&global_speed_limit_bps),
                     )
                     .await;
                 } else {
@@ -1055,6 +1080,7 @@ impl DownloadManager {
                     control,
                     progress_tx,
                     host_limiters,
+                    global_speed_limit_bps,
                 )
                 .await;
             }
@@ -1072,6 +1098,7 @@ impl DownloadManager {
         pool: SqlitePool,
         progress_tx: ProgressSender,
         control: DownloadControl,
+        global_speed_limit_bps: Arc<AtomicU64>,
     ) {
         if let Ok(Some(d)) =
             database::set_status(&pool, &id, DownloadStatus::Downloading, None).await
@@ -1140,7 +1167,7 @@ impl DownloadManager {
             .ok()
             .flatten()
             .and_then(|download| download.speed_limit_bps);
-        let rate_limit = effective_speed_limit(&pool, download_limit)
+        let rate_limit = effective_speed_limit(&pool, download_limit, &global_speed_limit_bps)
             .await
             .ok()
             .flatten();
@@ -1258,6 +1285,7 @@ impl DownloadManager {
         control: DownloadControl,
         progress_tx: ProgressSender,
         host_limiters: Arc<RwLock<HashMap<String, Arc<Semaphore>>>>,
+        global_speed_limit_bps: Arc<AtomicU64>,
     ) {
         let _ = database::clear_next_retry_at(&pool, &id).await;
         if let Ok(Some(download)) =
@@ -1280,8 +1308,16 @@ impl DownloadManager {
                 break;
             }
 
-            match Self::download_once(&id, &client, &pool, &control, &progress_tx, &host_limiters)
-                .await
+            match Self::download_once(
+                &id,
+                &client,
+                &pool,
+                &control,
+                &progress_tx,
+                &host_limiters,
+                &global_speed_limit_bps,
+            )
+            .await
             {
                 Ok(DownloadExit::Completed) => break,
                 Ok(DownloadExit::Interrupted) => {
@@ -1344,10 +1380,22 @@ impl DownloadManager {
         control: &DownloadControl,
         progress_tx: &ProgressSender,
         host_limiters: &Arc<RwLock<HashMap<String, Arc<Semaphore>>>>,
+        global_speed_limit_bps: &AtomicU64,
     ) -> Result<DownloadExit> {
-        Self::download_once_inner(id, client, pool, control, progress_tx, true, host_limiters).await
+        Self::download_once_inner(
+            id,
+            client,
+            pool,
+            control,
+            progress_tx,
+            true,
+            host_limiters,
+            global_speed_limit_bps,
+        )
+        .await
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn download_once_inner(
         id: &str,
         client: &Client,
@@ -1356,6 +1404,7 @@ impl DownloadManager {
         progress_tx: &ProgressSender,
         validate_url: bool,
         host_limiters: &Arc<RwLock<HashMap<String, Arc<Semaphore>>>>,
+        global_speed_limit_bps: &AtomicU64,
     ) -> Result<DownloadExit> {
         let download = database::get_download(pool, id)
             .await?
@@ -1507,9 +1556,9 @@ impl DownloadManager {
         let response_file_name = response
             .headers()
             .get(CONTENT_DISPOSITION)
-            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.to_str().ok());
         {
-            if let Some(name) = parse_content_disposition_filename(cd) {
+            if let Some(name) = response_file_name.and_then(parse_content_disposition_filename) {
                 let sanitized = sanitize_file_name(&name, id);
                 if sanitized != download.file_name
                     && downloaded_bytes == 0
@@ -1554,7 +1603,17 @@ impl DownloadManager {
             })
             .or(download.total_bytes);
 
-        database::set_total_bytes(pool, id, total_bytes).await?;
+        database::update_transfer_metadata(
+            pool,
+            id,
+            total_bytes,
+            response_file_name
+                .and_then(parse_content_disposition_filename)
+                .as_deref(),
+            response_etag.as_deref(),
+            response_last_modified.as_deref(),
+        )
+        .await?;
         if let Some(remaining) = total_bytes.map(|total| total.saturating_sub(downloaded_bytes)) {
             ensure_available_disk_space(&destination, remaining).await?;
         }
@@ -1662,8 +1721,7 @@ impl DownloadManager {
                                 (smoothed_speed_bps * 0.65) + (instantaneous_speed_bps * 0.35)
                             };
                             let speed_bps = smoothed_speed_bps;
-                            if let Err(error) = publish_progress(
-                                pool,
+                            publish_ephemeral_progress(
                                 id,
                                 current_bytes,
                                 total_bytes,
@@ -1735,6 +1793,7 @@ impl DownloadManager {
         let mut stream = response.bytes_stream();
         let mut last_emit = Instant::now();
         let mut last_emit_bytes = downloaded_bytes;
+        let mut last_progress_persist = Instant::now();
         let mut smoothed_speed_bps = 0.0;
         let session_started = Instant::now();
         let session_start_bytes = downloaded_bytes;
@@ -1812,8 +1871,7 @@ impl DownloadManager {
                         (smoothed_speed_bps * 0.65) + (instantaneous_speed_bps * 0.35)
                     };
                     let speed_bps = smoothed_speed_bps;
-                    publish_progress(
-                        pool,
+                    publish_ephemeral_progress(
                         id,
                         downloaded_bytes,
                         total_bytes,
@@ -1986,7 +2044,6 @@ fn publish_ephemeral_progress(
     speed_bps: f64,
     progress_tx: &ProgressSender,
 ) {
-    let eta_seconds = estimate_eta(total_bytes, downloaded_bytes, speed_bps);
     publish_progress_sample(
         progress_tx,
         DownloadProgress::new(
@@ -1994,7 +2051,7 @@ fn publish_ephemeral_progress(
             total_bytes,
             downloaded_bytes,
             speed_bps,
-            eta_seconds,
+            estimate_eta(total_bytes, downloaded_bytes, speed_bps),
             DownloadStatus::Downloading,
             chrono::Utc::now().to_rfc3339(),
         ),
@@ -2084,7 +2141,16 @@ async fn effective_speed_limit(
     download_limit_bps: Option<u64>,
     cached_global_limit_bps: &AtomicU64,
 ) -> Result<Option<u64>> {
-    let global_limit_bps = database::get_global_speed_limit(pool).await?;
+    let cached = cached_global_limit_bps.load(Ordering::Relaxed);
+    let global_limit_bps = if cached == GLOBAL_LIMIT_UNLOADED {
+        let loaded = database::get_global_speed_limit(pool).await?;
+        cached_global_limit_bps.store(loaded.unwrap_or(0), Ordering::Relaxed);
+        loaded
+    } else if cached == 0 {
+        None
+    } else {
+        Some(cached)
+    };
     let active_count = if global_limit_bps.is_some() {
         database::count_downloading(pool).await.unwrap_or(1)
     } else {
@@ -2875,6 +2941,7 @@ mod tests {
             &progress_tx,
             false,
             &Arc::new(RwLock::new(HashMap::new())),
+            &AtomicU64::new(GLOBAL_LIMIT_UNLOADED),
         )
         .await
         .unwrap();
@@ -2979,6 +3046,7 @@ mod tests {
                 &progress_tx,
                 false,
                 &Arc::new(RwLock::new(HashMap::new())),
+                &AtomicU64::new(GLOBAL_LIMIT_UNLOADED),
             )
             .await
             .unwrap();

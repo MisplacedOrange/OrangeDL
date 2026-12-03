@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2025 MisplacedOrange
 // SPDX-License-Identifier: GPL-3.0-only
 
-import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { FormEvent, memo, useCallback, useEffect, useRef, useState } from "react";
 import { clsx } from "clsx";
 import { orangeApi } from "../lib/tauri";
 import type { VideoInfo, YtDlpStatus, StartVideoDownloadRequest } from "../lib/types";

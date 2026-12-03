@@ -109,6 +109,7 @@ export const AddDownloadModal = memo(function AddDownloadModal({
   const [error, setError] = useState("");
   const [preflight, setPreflight] = useState<PreflightResult | null>(null);
   const [preflighting, setPreflighting] = useState(false);
+  const preflightRequest = useRef(0);
   const preflightTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 

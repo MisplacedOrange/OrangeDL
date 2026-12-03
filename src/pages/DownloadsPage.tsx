@@ -23,7 +23,6 @@ const ACTIVE_STATUSES: ReadonlySet<Download["status"]> = new Set(["queued", "dow
 const createdAtMillisCache = new Map<string, number>();
 const sourceNameCache = new WeakMap<Download, string>();
 const searchTextCache = new WeakMap<Download, string>();
-const ACTIVE_STATUSES = new Set<Download["status"]>(["queued", "downloading", "paused"]);
 
 const STATUS_SORT_ORDER: Record<string, number> = {
   downloading: 0,
@@ -35,15 +34,21 @@ const STATUS_SORT_ORDER: Record<string, number> = {
 };
 
 function createdAtMillis(download: Download): number {
-  const cached = createdAtMillisCache.get(download);
+  const cached = createdAtMillisCache.get(download.id);
   if (cached !== undefined) return cached;
 
   const parsed = Date.parse(download.createdAt);
   const value = Number.isNaN(parsed) ? 0 : parsed;
-  createdAtMillisCache.set(download, value);
+  createdAtMillisCache.set(download.id, value);
   return value;
 }
 
+function pruneCreatedAtMillisCache(downloads: Download[]): void {
+  const live = new Set(downloads.map((download) => download.id));
+  for (const key of createdAtMillisCache.keys()) {
+    if (!live.has(key)) createdAtMillisCache.delete(key);
+  }
+}
 
 interface DownloadsPageProps {
   downloads: Download[];
@@ -173,12 +178,11 @@ function downloadSourceName(download: Download): string {
 
   let name = "Unknown source";
   try {
-    name = new URL(url).hostname.replace(/^www\./, "").toLowerCase() || name;
+    name = new URL(download.url).hostname.replace(/^www\./, "").toLowerCase() || name;
   } catch {
     // Keep the fallback for malformed persisted URLs.
   }
-  if (sourceNameCache.size >= 4096) sourceNameCache.clear();
-  sourceNameCache.set(url, name);
+  sourceNameCache.set(download, name);
   return name;
 }
 
@@ -1114,23 +1118,23 @@ export function DownloadsPage({
             </svg>
           ) : null}
         </div>
-        {summary.active > 0 && queueStats.percent != null ? (
+        {summary.active > 0 && queueMetrics.aggregateProgress.percent != null ? (
           <div
             className="queue-progress-summary"
-            aria-label={`Queue progress ${queueStats.percent} percent, ${formatBytes(queueStats.downloadedBytes)} of ${formatBytes(queueStats.totalBytes)}`}
+            aria-label={`Queue progress ${queueMetrics.aggregateProgress.percent} percent, ${formatBytes(queueMetrics.aggregateProgress.downloadedBytes)} of ${formatBytes(queueMetrics.aggregateProgress.totalBytes)}`}
           >
             <span
               className="queue-progress-track"
               role="progressbar"
               aria-valuemin={0}
               aria-valuemax={100}
-              aria-valuenow={queueStats.percent}
+              aria-valuenow={queueMetrics.aggregateProgress.percent}
             >
-              <span style={{ width: `${queueStats.percent}%` }} />
+              <span style={{ width: `${queueMetrics.aggregateProgress.percent}%` }} />
             </span>
             <span className="statusbar-label truncate">
-              {queueStats.percent}% · {formatBytes(queueStats.downloadedBytes)} of {formatBytes(queueStats.totalBytes)}
-              {queueStats.unknownSizeCount > 0 ? ` · ${queueStats.unknownSizeCount} unknown` : ""}
+              {queueMetrics.aggregateProgress.percent}% · {formatBytes(queueMetrics.aggregateProgress.downloadedBytes)} of {formatBytes(queueMetrics.aggregateProgress.totalBytes)}
+              {queueMetrics.aggregateProgress.unknownSizeCount > 0 ? ` · ${queueMetrics.aggregateProgress.unknownSizeCount} unknown` : ""}
             </span>
           </div>
         ) : (

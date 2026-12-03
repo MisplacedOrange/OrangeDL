@@ -54,6 +54,10 @@ export function formatEta(value?: number | null): string {
   return `${seconds}s`;
 }
 
+const STATUS_LABELS: Record<DownloadStatus, string> = {
+  queued: "Queued", downloading: "Downloading", paused: "Paused", completed: "Completed", failed: "Failed", cancelled: "Cancelled",
+};
+
 export function statusLabel(status: DownloadStatus): string {
   return STATUS_LABELS[status];
 }

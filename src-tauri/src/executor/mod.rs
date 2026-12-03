@@ -73,15 +73,13 @@ impl DownloadExecutor {
             }
         }
 
-        let max_concurrent = database::get_max_concurrent_downloads(&self.pool)
-            .await
-            .unwrap_or(3) as usize;
+        let max_concurrent = self.manager.max_concurrent_downloads() as usize;
 
         let active_count = self.manager.active_count();
 
         if active_count < max_concurrent {
             let slots = (max_concurrent - active_count) as u32;
-            match database::get_next_queued_ids(&self.pool, slots).await {
+            match database::get_next_queued_id_urls(&self.pool, slots).await {
                 Ok(queued) => {
                     let active_urls = database::get_downloading_urls(&self.pool)
                         .await
@@ -93,15 +91,15 @@ impl DownloadExecutor {
                         }
                     }
 
-                    for download in queued {
-                        let Some(host) = queue_host_key(&download.url) else {
-                            self.manager.spawn_queued_download(download.id);
+                    for (id, url) in queued {
+                        let Some(host) = queue_host_key(&url) else {
+                            self.manager.spawn_queued_download(id);
                             continue;
                         };
                         let count = host_counts.entry(host).or_insert(0);
                         if *count < MAX_DOWNLOADS_PER_HOST {
                             *count += 1;
-                            self.manager.spawn_queued_download(download.id);
+                            self.manager.spawn_queued_download(id);
                         }
                     }
                 }

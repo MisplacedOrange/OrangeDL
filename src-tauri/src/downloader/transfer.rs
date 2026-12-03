@@ -494,6 +494,7 @@ async fn download_chunk(
     file.seek(std::io::SeekFrom::Start(start)).await?;
 
     let mut stream = response.bytes_stream();
+    let mut progress_batch = ProgressBatch::new(Arc::clone(&shared.progress));
     let mut written = 0_u64;
     let mut pending_throttle = 0_u64;
 
@@ -529,9 +530,7 @@ async fn download_chunk(
 
         file.write_all(&chunk).await?;
         written += chunk.len() as u64;
-        shared
-            .progress
-            .fetch_add(chunk.len() as u64, Ordering::Relaxed);
+        progress_batch.add(chunk.len() as u64);
         pending_throttle += chunk.len() as u64;
         if pending_throttle >= THROTTLE_BATCH_SIZE {
             shared
