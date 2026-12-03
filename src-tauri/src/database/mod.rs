@@ -199,7 +199,7 @@ pub async fn insert_download(pool: &SqlitePool, download: &Download) -> Result<(
     .bind(download.speed_limit_bps.map(to_i64))
     .bind(download.retry_count as i64)
     .bind(download.max_retries as i64)
-    .bind(now())
+    .bind(&download.created_at)
     .bind(download.checksum_sha256.as_deref())
     .execute(pool)
     .await?;
