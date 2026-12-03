@@ -47,6 +47,7 @@ export const DownloadCard = memo(function DownloadCard({
   const expanded = controlledExpanded ?? internalExpanded;
   const [copied, setCopied] = useState(false);
   const [copiedError, setCopiedError] = useState(false);
+  const [maxRetriesDraft, setMaxRetriesDraft] = useState(String(download.maxRetries));
   const [speedDraft, setSpeedDraft] = useState(
     download.speedLimitBps ? String(download.speedLimitBps / 1024 / 1024) : "",
   );
@@ -69,8 +70,9 @@ export const DownloadCard = memo(function DownloadCard({
 
   useEffect(() => {
     setSpeedDraft(download.speedLimitBps ? String(download.speedLimitBps / 1024 / 1024) : "");
+    setMaxRetriesDraft(String(download.maxRetries));
     setChecksumDraft(download.checksumSha256 ?? "");
-  }, [download.checksumSha256, download.speedLimitBps]);
+  }, [download.checksumSha256, download.maxRetries, download.speedLimitBps]);
 
   function copyUrl() {
     void navigator.clipboard.writeText(download.url).then(() => {
@@ -92,6 +94,8 @@ export const DownloadCard = memo(function DownloadCard({
     const numericLimit = Number(speedDraft);
     const clearSpeedLimit = !speedDraft.trim();
     if (!clearSpeedLimit && (!Number.isFinite(numericLimit) || numericLimit <= 0)) return;
+    const maxRetries = Number(maxRetriesDraft);
+    if (!Number.isInteger(maxRetries) || maxRetries < 1 || maxRetries > 20) return;
 
     setSavingOptions(true);
     try {
@@ -99,6 +103,7 @@ export const DownloadCard = memo(function DownloadCard({
         id: download.id,
         speedLimitBps: clearSpeedLimit ? null : Math.round(numericLimit * 1024 * 1024),
         clearSpeedLimit,
+        maxRetries,
       });
     } finally {
       setSavingOptions(false);
@@ -300,6 +305,16 @@ export const DownloadCard = memo(function DownloadCard({
                   inputMode="decimal"
                   placeholder="Unlimited"
                   aria-label={`Speed limit for ${download.fileName}`}
+                />
+              </label>
+              <label>
+                <span>Max retries</span>
+                <input
+                  value={maxRetriesDraft}
+                  onChange={(event) => setMaxRetriesDraft(event.target.value)}
+                  inputMode="numeric"
+                  placeholder="3"
+                  aria-label={`Maximum retries for ${download.fileName}`}
                 />
               </label>
               <button type="button" className="detail-action" onClick={saveOptions} disabled={savingOptions}>

@@ -669,6 +669,20 @@ pub async fn set_theme(pool: &SqlitePool, theme: &str) -> Result<()> {
     set_setting(pool, KEY_THEME, theme).await
 }
 
+pub async fn update_download_max_retries(
+    pool: &SqlitePool,
+    id: &str,
+    max_retries: u32,
+) -> Result<()> {
+    sqlx::query("UPDATE downloads SET max_retries = ?, updated_at = ? WHERE id = ?")
+        .bind(max_retries as i64)
+        .bind(now())
+        .bind(id)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
 pub async fn get_download_validators(
     pool: &SqlitePool,
     id: &str,

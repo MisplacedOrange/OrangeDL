@@ -608,6 +608,15 @@ impl DownloadManager {
             database::update_download_speed_limit(&self.pool, id, Some(speed_limit)).await?;
         }
 
+        if let Some(max_retries) = request.max_retries {
+            if !(1..=20).contains(&max_retries) {
+                return Err(DownloadError::Config(
+                    "maximum retries must be between 1 and 20".to_owned(),
+                ));
+            }
+            database::update_download_max_retries(&self.pool, id, max_retries).await?;
+        }
+
         database::get_download(&self.pool, id)
             .await?
             .ok_or(DownloadError::NotFound)
@@ -1103,6 +1112,12 @@ impl DownloadManager {
             publish_full(&progress_tx, download).await;
         }
 
+        let max_retries = database::get_download(&pool, &id)
+            .await
+            .ok()
+            .flatten()
+            .map(|download| download.max_retries as usize)
+            .unwrap_or(MAX_RETRIES);
         let mut attempt = 0;
 
         loop {
@@ -1125,10 +1140,10 @@ impl DownloadManager {
 
                     attempt += 1;
 
-                    if attempt <= MAX_RETRIES {
+                    if attempt <= max_retries {
                         let delay = exponential_backoff_delay(attempt);
                         let message = format!(
-                            "Retry {attempt}/{MAX_RETRIES} in {}s: {error}",
+                            "Retry {attempt}/{max_retries} in {}s: {error}",
                             delay.as_secs()
                         );
 
