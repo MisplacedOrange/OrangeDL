@@ -1034,12 +1034,22 @@ impl DownloadManager {
                     }
                 };
 
-                if let Err(e) = tokio::fs::rename(&src_file, &final_dest).await {
+                let moved = match tokio::fs::rename(&src_file, &final_dest).await {
+                    Ok(()) => Ok(()),
+                    Err(rename_error) => match tokio::fs::copy(&src_file, &final_dest).await {
+                        Ok(_) => tokio::fs::remove_file(&src_file).await.map_err(Into::into),
+                        Err(copy_error) => Err(DownloadError::Config(format!(
+                            "could not move video into destination (rename: {rename_error}; copy: {copy_error})"
+                        ))),
+                    },
+                };
+
+                if let Err(error) = moved {
                     let _ = database::set_status(
                         &pool,
                         &id,
                         DownloadStatus::Failed,
-                        Some(&e.to_string()),
+                        Some(&error.to_string()),
                     )
                     .await;
                     return;
