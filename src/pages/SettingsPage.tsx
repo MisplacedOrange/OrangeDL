@@ -79,8 +79,8 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
   const [autoOpenFolder, setAutoOpenFolder] = useState(
     settings.autoOpenFolderOnCompletion ?? false,
   );
-  const [categorizeDownloads, setCategorizeDownloads] = useState(
-    settings.categorizeDownloadsByType ?? false,
+  const [autoResumeInterrupted, setAutoResumeInterrupted] = useState(
+    settings.autoResumeInterruptedDownloads ?? false,
   );
   const [historyRetentionDays, setHistoryRetentionDays] = useState(
     settings.historyRetentionDays ? String(settings.historyRetentionDays) : "",
@@ -119,7 +119,7 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
     setNotificationSound(settings.notificationSound ?? false);
     setBackgroundUpdateNotifications(settings.backgroundUpdateNotifications ?? false);
     setAutoOpenFolder(settings.autoOpenFolderOnCompletion ?? false);
-    setCategorizeDownloads(settings.categorizeDownloadsByType ?? false);
+    setAutoResumeInterrupted(settings.autoResumeInterruptedDownloads ?? false);
     setHistoryRetentionDays(settings.historyRetentionDays ? String(settings.historyRetentionDays) : "");
     setHistoryMaxRows(settings.historyMaxRows ? String(settings.historyMaxRows) : "");
     setDefaultVideoQuality(settings.defaultVideoQuality ?? "best");
@@ -137,11 +137,8 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
       defaultDownloadDirectory: directory.trim(),
       defaultSpeedLimitBps: parseMbps(defaultSpeedLimit),
       globalSpeedLimitBps: parseMbps(globalSpeedLimit),
-      maxConcurrentDownloads: parsePositiveInt(maxConcurrent, "Concurrent downloads") ?? settings.maxConcurrentDownloads,
-      autoResumeInterruptedDownloads: settings.autoResumeInterruptedDownloads,
-      downloadScheduleEnabled,
-      downloadScheduleStartMinute: timeToMinutes(downloadScheduleStart, "Schedule start"),
-      downloadScheduleEndMinute: timeToMinutes(downloadScheduleEnd, "Schedule end"),
+      maxConcurrentDownloads: settings.maxConcurrentDownloads,
+      autoResumeInterruptedDownloads: autoResumeInterrupted,
       closeToTray,
       notificationsEnabled,
       notificationSound,
@@ -372,6 +369,15 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
               </label>
             </div>
           )}
+
+          <label className="settings-field settings-field--checkbox">
+            <input
+              type="checkbox"
+              checked={autoResumeInterrupted}
+              onChange={(event) => setAutoResumeInterrupted(event.target.checked)}
+            />
+            <span>Resume interrupted downloads when OrangeDL starts</span>
+          </label>
 
           <label className="settings-field settings-field--checkbox">
             <input
