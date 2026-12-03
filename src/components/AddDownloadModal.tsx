@@ -118,7 +118,9 @@ export function AddDownloadModal({
     if (!singleUrl) return "";
     try {
       const parsed = new URL(singleUrl);
-      const segment = parsed.pathname.split("/").filter(Boolean).pop();
+      const pathname = parsed.pathname.replace(/\/+$/, "");
+      const slash = pathname.lastIndexOf("/");
+      const segment = slash >= 0 ? pathname.slice(slash + 1) : pathname;
       return segment ? decodeURIComponent(segment) : "";
     } catch {
       return "";
