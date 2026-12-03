@@ -19,7 +19,7 @@ export function FirstRunSetup({ settings, onSave }: FirstRunSetupProps) {
   useEffect(() => {
     setDirectory(settings.defaultDownloadDirectory);
     setCloseToTray(settings.closeToTray ?? true);
-  }, [settings]);
+  }, [settings.defaultDownloadDirectory, settings.closeToTray]);
 
   const handlePickDirectory = useCallback(async () => {
     try {
