@@ -99,7 +99,19 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
     setHistoryRetentionDays(settings.historyRetentionDays ? String(settings.historyRetentionDays) : "");
     setHistoryMaxRows(settings.historyMaxRows ? String(settings.historyMaxRows) : "");
     setTheme(settings.theme);
-  }, [settings]);
+  }, [
+    settings.defaultDownloadDirectory,
+    settings.defaultSpeedLimitBps,
+    settings.globalSpeedLimitBps,
+    settings.closeToTray,
+    settings.notificationsEnabled,
+    settings.notificationSound,
+    settings.backgroundUpdateNotifications,
+    settings.autoOpenFolderOnCompletion,
+    settings.historyRetentionDays,
+    settings.historyMaxRows,
+    settings.theme,
+  ]);
 
   async function handleThemeSelect(id: string) {
     setTheme(id);
