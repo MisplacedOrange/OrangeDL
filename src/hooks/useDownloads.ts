@@ -482,7 +482,15 @@ export function useDownloads(pushToast: PushToast) {
   const verifyDownloadChecksum = useCallback(
     async (id: string, expectedSha256?: string | null): Promise<ChecksumResult> => {
       const result = await orangeApi.verifyDownloadChecksum(id, expectedSha256 ?? null);
-      await refresh();
+      if (result.expectedSha256 !== null) {
+        setDownloads((current) =>
+          current.map((download) =>
+            download.id === id
+              ? { ...download, checksumSha256: result.expectedSha256 }
+              : download,
+          ),
+        );
+      }
       if (result.matched === true) {
         pushToast({ title: "Checksum verified", kind: "success" });
       } else if (result.matched === false) {
@@ -492,7 +500,7 @@ export function useDownloads(pushToast: PushToast) {
       }
       return result;
     },
-    [pushToast, refresh],
+    [pushToast],
   );
 
   const cleanupHistory = useCallback(async () => {
