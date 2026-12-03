@@ -6,6 +6,7 @@ use crate::downloader::DownloadManager;
 use crate::models::ExecutorSummary;
 use chrono::Timelike;
 use sqlx::SqlitePool;
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::AppHandle;

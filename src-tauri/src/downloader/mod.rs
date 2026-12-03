@@ -23,12 +23,12 @@ use std::collections::HashMap;
 use std::net::{IpAddr, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicU8, AtomicUsize, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
 use tokio::fs::OpenOptions;
 use tokio::io::{AsyncWriteExt, BufWriter};
-use tokio::sync::{mpsc, Notify, Semaphore};
+use tokio::sync::{mpsc, Mutex, Notify, Semaphore};
 use tokio_util::sync::CancellationToken;
 use url::{Host, Url};
 use uuid::Uuid;
@@ -228,6 +228,7 @@ pub struct DownloadManager {
     progress_tx: ProgressSender,
     notify: Arc<Notify>,
     host_limiters: Arc<RwLock<HashMap<String, Arc<Semaphore>>>>,
+    start_insert_lock: Mutex<()>,
 }
 
 impl DownloadManager {
@@ -331,6 +332,7 @@ impl DownloadManager {
             progress_tx,
             notify: Arc::new(Notify::new()),
             host_limiters: Arc::new(RwLock::new(HashMap::new())),
+            start_insert_lock: Mutex::new(()),
         }
     }
 
@@ -339,7 +341,7 @@ impl DownloadManager {
     }
 
     pub fn client(&self) -> Client {
-        self.client.read().unwrap().clone()
+        self.client.read().clone()
     }
 
     fn host_connection_limiter(
@@ -352,13 +354,12 @@ impl DownloadManager {
             url.host_str().unwrap_or_default(),
             url.port_or_known_default().unwrap_or_default()
         );
-        if let Some(existing) = host_limiters.read().unwrap().get(&key) {
+        if let Some(existing) = host_limiters.read().get(&key) {
             return Arc::clone(existing);
         }
         Arc::clone(
             host_limiters
                 .write()
-                .unwrap()
                 .entry(key)
                 .or_insert_with(|| Arc::new(Semaphore::new(MAX_HOST_SEGMENT_CONNECTIONS))),
         )
@@ -406,52 +407,58 @@ impl DownloadManager {
             database::system_download_dir(&self.app)?,
         )
         .await?;
-        database::set_default_download_directory(&self.pool, &directory.to_string_lossy()).await?;
-        database::set_default_speed_limit(
-            &self.pool,
-            settings.default_speed_limit_bps.filter(|v| *v > 0),
-        )
-        .await?;
-        database::set_global_speed_limit(
-            &self.pool,
-            settings.global_speed_limit_bps.filter(|v| *v > 0),
-        )
-        .await?;
         if !(1..=32).contains(&settings.max_concurrent_downloads) {
             return Err(DownloadError::Config(
                 "concurrent downloads must be between 1 and 32".to_owned(),
             ));
         }
-        database::set_max_concurrent_downloads(&self.pool, settings.max_concurrent_downloads)
-            .await?;
+        if !(1..=64).contains(&settings.segment_connections) {
+            return Err(DownloadError::Config(
+                "segment connections must be between 1 and 64".to_owned(),
+            ));
+        }
+        if !(1..=20).contains(&settings.default_max_retries) {
+            return Err(DownloadError::Config(
+                "default retry count must be between 1 and 20".to_owned(),
+            ));
+        }
+        if settings.download_schedule_enabled
+            && (settings.download_schedule_start_minute.is_none()
+                || settings.download_schedule_end_minute.is_none())
+        {
+            return Err(DownloadError::Config(
+                "download schedule start and end are required".to_owned(),
+            ));
+        }
+        if settings
+            .download_schedule_start_minute
+            .is_some_and(|value| value >= 1440)
+            || settings
+                .download_schedule_end_minute
+                .is_some_and(|value| value >= 1440)
+        {
+            return Err(DownloadError::Config(
+                "download schedule times must be within a day".to_owned(),
+            ));
+        }
+        if !matches!(
+            settings.default_video_quality.as_str(),
+            "best" | "1080p" | "720p" | "480p" | "360p" | "audio"
+        ) {
+            return Err(DownloadError::Config(
+                "unsupported default video quality".to_owned(),
+            ));
+        }
+
+        let proxy_url = validate_proxy_url(settings.proxy_url.as_deref())?;
+        let client = build_http_client(proxy_url.as_deref())?;
+        let mut normalized = settings;
+        normalized.default_download_directory = directory.to_string_lossy().to_string();
+        normalized.proxy_url = proxy_url;
+
+        database::save_app_settings(&self.pool, &normalized).await?;
+        *self.client.write() = client;
         self.notify.notify_one();
-        database::set_auto_resume_interrupted(
-            &self.pool,
-            settings.auto_resume_interrupted_downloads,
-        )
-        .await?;
-        database::set_close_to_tray(&self.pool, settings.close_to_tray).await?;
-        database::set_notifications_enabled(&self.pool, settings.notifications_enabled).await?;
-        database::set_notification_sound(&self.pool, settings.notification_sound).await?;
-        database::set_background_update_notifications(
-            &self.pool,
-            settings.background_update_notifications,
-        )
-        .await?;
-        database::set_auto_open_folder_on_completion(
-            &self.pool,
-            settings.auto_open_folder_on_completion,
-        )
-        .await?;
-        database::set_categorize_downloads_by_type(
-            &self.pool,
-            settings.categorize_downloads_by_type,
-        )
-        .await?;
-        database::set_history_retention_days(&self.pool, settings.history_retention_days).await?;
-        database::set_history_max_rows(&self.pool, settings.history_max_rows).await?;
-        database::set_first_run_completed(&self.pool, settings.first_run_completed).await?;
-        database::set_theme(&self.pool, &settings.theme).await?;
         database::get_app_settings(&self.pool, &self.app).await
     }
 
@@ -651,7 +658,7 @@ impl DownloadManager {
     }
 
     pub async fn prioritize_download(&self, id: &str) -> Result<Download> {
-        if self.tasks.read().unwrap().contains_key(id) {
+        if self.tasks.read().contains_key(id) {
             return Err(DownloadError::AlreadyRunning);
         }
 
@@ -937,7 +944,7 @@ impl DownloadManager {
         )
         .await?;
 
-        let directory = if settings.organize_downloads_by_type {
+        let directory = if settings.categorize_downloads_by_type {
             let categorized = directory.join("Videos");
             tokio::fs::create_dir_all(&categorized).await?;
             categorized
@@ -1147,6 +1154,7 @@ impl DownloadManager {
             &ytdlp_path,
             &control.token,
             rate_limit,
+            database::get_segment_connections(&pool).await.unwrap_or(32) as usize,
             move |prog| {
                 let _ = raw_tx.try_send(prog);
             },
@@ -1265,7 +1273,7 @@ impl DownloadManager {
             .ok()
             .flatten()
             .map(|download| download.max_retries as usize)
-            .unwrap_or(MAX_RETRIES);
+            .unwrap_or(3);
         let mut attempt = 0;
 
         loop {
@@ -1291,7 +1299,7 @@ impl DownloadManager {
 
                     attempt += 1;
 
-                    if error.is_retryable() && attempt <= MAX_RETRIES {
+                    if error.is_retryable() && attempt <= max_retries {
                         let delay = exponential_backoff_delay(attempt);
                         let message = format!(
                             "Retry {attempt}/{max_retries} in {}s: {error}",
@@ -1627,6 +1635,7 @@ impl DownloadManager {
                 Arc::clone(&transfer_progress),
                 Arc::clone(&shared_limit_bps),
                 Self::host_connection_limiter(host_limiters, &final_url),
+                database::get_segment_connections(pool).await.unwrap_or(32) as usize,
             );
             tokio::pin!(transfer);
 
@@ -1987,7 +1996,7 @@ async fn publish_progress(
             speed_bps,
             database::estimate_eta(total_bytes, downloaded_bytes, speed_bps),
             DownloadStatus::Downloading,
-            database::now(),
+            chrono::Utc::now().to_rfc3339(),
         );
         publish_progress_sample(progress_tx, progress);
     }
@@ -2002,7 +2011,7 @@ async fn finalize_file(
     destination: &Path,
     final_size: u64,
     progress_tx: &ProgressSender,
-) -> Result<()> {
+) -> Result<bool> {
     let temp_exists = tokio::fs::try_exists(temp_path).await?;
     if let Some(expected) = database::get_download(pool, id)
         .await?
@@ -2408,26 +2417,6 @@ fn guess_file_name(url: &Url, id: &str) -> String {
         .unwrap_or_else(|| format!("download-{}.bin", &id[..8]))
 }
 
-fn download_type_directory(file_name: &str) -> &'static str {
-    let extension = Path::new(file_name)
-        .extension()
-        .and_then(|value| value.to_str())
-        .unwrap_or("")
-        .to_ascii_lowercase();
-
-    match extension.as_str() {
-        "mp4" | "mkv" | "avi" | "mov" | "webm" | "m4v" => "Videos",
-        "mp3" | "flac" | "wav" | "ogg" | "opus" | "m4a" | "aac" => "Audio",
-        "jpg" | "jpeg" | "png" | "gif" | "webp" | "avif" | "bmp" | "svg" => "Images",
-        "zip" | "rar" | "7z" | "tar" | "gz" | "bz2" | "xz" | "zst" => "Archives",
-        "pdf" | "doc" | "docx" | "txt" | "md" | "xls" | "xlsx" | "ppt" | "pptx" | "csv" => {
-            "Documents"
-        }
-        "exe" | "msi" | "dmg" | "pkg" | "deb" | "rpm" | "appimage" => "Programs",
-        _ => "Other",
-    }
-}
-
 fn sanitize_file_name(input: &str, id: &str) -> String {
     let cleaned: String = input
         .chars()
@@ -2577,7 +2566,7 @@ fn download_type_category(file_name: &str) -> &'static str {
     match extension.as_str() {
         "zip" | "rar" | "7z" | "tar" | "gz" | "bz2" | "xz" | "zst" => "Archives",
         "mp4" | "mkv" | "avi" | "mov" | "webm" | "m4v" | "ts" => "Videos",
-        "mp3" | "flac" | "wav" | "ogg" | "m4a" | "aac" | "opus" => "Music",
+        "mp3" | "flac" | "wav" | "ogg" | "m4a" | "aac" | "opus" => "Audio",
         "jpg" | "jpeg" | "png" | "gif" | "webp" | "avif" | "bmp" | "svg" => "Images",
         "pdf" | "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "txt" | "md" => "Documents",
         "exe" | "msi" | "dmg" | "pkg" | "deb" | "rpm" | "appimage" => "Programs",

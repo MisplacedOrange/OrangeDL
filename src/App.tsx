@@ -96,19 +96,19 @@ export default function App() {
     [deleteDownload, runCommand],
   );
   const handlePauseDownloads = useCallback(
-    (ids: string[]) => void runCommand(() => pauseDownloads(ids)),
+    (ids: string[]) => runCommand(() => pauseDownloads(ids)),
     [pauseDownloads, runCommand],
   );
   const handleResumeDownloads = useCallback(
-    (ids: string[]) => void runCommand(() => resumeDownloads(ids)),
+    (ids: string[]) => runCommand(() => resumeDownloads(ids)),
     [resumeDownloads, runCommand],
   );
   const handleCancelDownloads = useCallback(
-    (ids: string[]) => void runCommand(() => cancelDownloads(ids)),
+    (ids: string[]) => runCommand(() => cancelDownloads(ids)),
     [cancelDownloads, runCommand],
   );
   const handleDeleteDownloads = useCallback(
-    (ids: string[]) => void runCommand(() => deleteDownloads(ids)),
+    (ids: string[]) => runCommand(() => deleteDownloads(ids)),
     [deleteDownloads, runCommand],
   );
   const handlePauseAll = useCallback(() => void runCommand(pauseAll), [pauseAll, runCommand]);

@@ -22,6 +22,16 @@ const filenameCollator = new Intl.Collator(undefined, { sensitivity: "base" });
 const createdAtMillisCache = new Map<string, number>();
 const sourceNameCache = new WeakMap<Download, string>();
 const searchTextCache = new WeakMap<Download, string>();
+const ACTIVE_STATUSES = new Set<Download["status"]>(["queued", "downloading", "paused"]);
+
+const STATUS_SORT_ORDER: Record<string, number> = {
+  downloading: 0,
+  queued: 1,
+  paused: 2,
+  failed: 3,
+  completed: 4,
+  cancelled: 5,
+};
 
 function createdAtMillis(download: Download): number {
   const cached = createdAtMillisCache.get(download.id);
@@ -56,10 +66,10 @@ interface DownloadsPageProps {
   onPrioritizeDownload: (id: string) => void;
   onCancelDownload: (id: string) => void;
   onDeleteDownload: (id: string) => void;
-  onPauseDownloads: (ids: string[]) => void;
-  onResumeDownloads: (ids: string[]) => void;
-  onCancelDownloads: (ids: string[]) => void;
-  onDeleteDownloads: (ids: string[]) => void;
+  onPauseDownloads: (ids: string[]) => Promise<void>;
+  onResumeDownloads: (ids: string[]) => Promise<void>;
+  onCancelDownloads: (ids: string[]) => Promise<void>;
+  onDeleteDownloads: (ids: string[]) => Promise<void>;
   onUpdateDownloadOptions: (request: UpdateDownloadOptionsRequest) => Promise<void>;
   onVerifyDownloadChecksum: (id: string, expectedSha256?: string | null) => Promise<ChecksumResult>;
   onOpenFile: (id: string) => void;
@@ -82,7 +92,7 @@ interface DownloadsPageProps {
 // --- Constants & utilities ---------------------------------------------------
 
 type FilterId = "all" | "active" | "completed" | "failed";
-type SortId = "newest" | "oldest" | "name" | "size" | "progress" | "eta";
+type SortId = "newest" | "oldest" | "name" | "size" | "progress" | "status" | "eta";
 
 const filters: Array<{ id: FilterId; label: string }> = [
   { id: "all", label: "All" },
@@ -97,6 +107,7 @@ const sortOptions: Array<{ id: SortId; label: string }> = [
   { id: "name", label: "Name A–Z" },
   { id: "size", label: "Largest first" },
   { id: "progress", label: "Progress" },
+  { id: "status", label: "Status" },
   { id: "eta", label: "Time remaining" },
 ];
 
@@ -172,14 +183,11 @@ function downloadSearchText(download: Download): string {
   const cached = searchTextCache.get(download);
   if (cached !== undefined) return cached;
 
-  const text = `${download.fileName}\n${download.url}`.toLowerCase();
+  const text = `${download.fileName}\n${download.url}\n${download.destination}\n${download.error ?? ""}`.toLowerCase();
   searchTextCache.set(download, text);
   return text;
 }
 
-function extractUrls(text: string): string[] {
-  return Array.from(new Set(text.match(/https?:\/\/[^\s"'<>]+/gi) ?? []));
-}
 
 function csvValue(value: unknown): string {
   const text = value == null ? "" : String(value);
@@ -311,7 +319,6 @@ export function DownloadsPage({
   const [pinnedIds, setPinnedIds] = useState<Set<string>>(storedPinnedIds);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [dragActive, setDragActive] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -354,12 +361,14 @@ export function DownloadsPage({
     const sourceCounts = new Map<string, number>();
 
     for (const download of downloads) {
-      if (!ACTIVE_STATUSES.has(download.status)) continue;
-      if (download.totalBytes && download.totalBytes > 0) {
-        totalBytes += download.totalBytes;
-        downloadedBytes += Math.min(download.downloadedBytes, download.totalBytes);
-      } else {
-        unknownSizeCount += 1;
+      if (ACTIVE_STATUSES.has(download.status)) {
+        active += 1;
+        if (download.totalBytes && download.totalBytes > 0) {
+          totalBytes += download.totalBytes;
+          downloadedBytes += Math.min(download.downloadedBytes, download.totalBytes);
+        } else {
+          unknownSizeCount += 1;
+        }
       }
       if (download.status === "completed") completed += 1;
       if (download.status === "failed") failed += 1;
@@ -402,6 +411,8 @@ export function DownloadsPage({
       ? typeFilter
       : "all";
 
+  const existingDownloadUrls = useMemo(() => downloads.map((download) => download.url), [downloads]);
+
   const visibleDownloads = useMemo(() => {
     const needle = deferredSearch.trim().toLowerCase();
     const matches = downloads.filter((download) => {
@@ -426,6 +437,9 @@ export function DownloadsPage({
       if (sort === "name") return filenameCollator.compare(a.fileName, b.fileName);
       if (sort === "size") return (b.totalBytes ?? -1) - (a.totalBytes ?? -1);
       if (sort === "progress") return b.progress - a.progress;
+      if (sort === "status") {
+        return (STATUS_SORT_ORDER[a.status] ?? 99) - (STATUS_SORT_ORDER[b.status] ?? 99);
+      }
       if (sort === "eta") {
         return (a.etaSeconds ?? Number.MAX_SAFE_INTEGER) - (b.etaSeconds ?? Number.MAX_SAFE_INTEGER);
       }
@@ -451,17 +465,6 @@ export function DownloadsPage({
     scrollMargin: 31,
   });
 
-  const filterCounts = useMemo(() => {
-    let active = 0;
-    let completed = 0;
-    let failed = 0;
-    for (const download of downloads) {
-      if (ACTIVE_STATUSES.has(download.status)) active += 1;
-      if (download.status === "completed") completed += 1;
-      if (download.status === "failed") failed += 1;
-    }
-    return { all: downloads.length, active, completed, failed };
-  }, [downloads]);
 
   // --- Effects ---------------------------------------------------------------
 
@@ -629,26 +632,6 @@ export function DownloadsPage({
     });
   }, []);
 
-  const toggleSelected = useCallback((id: string) => {
-    setSelectedIds((current) => {
-      const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }, []);
-
-  const clearSelection = useCallback(() => {
-    setSelectedIds(new Set());
-  }, []);
-
-  useEffect(() => {
-    const liveIds = new Set(downloads.map((download) => download.id));
-    setSelectedIds((current) => {
-      const next = new Set([...current].filter((id) => liveIds.has(id)));
-      return next.size === current.size ? current : next;
-    });
-  }, [downloads]);
 
   async function handleDrop(event: React.DragEvent<HTMLDivElement>) {
     event.preventDefault();
@@ -714,7 +697,6 @@ export function DownloadsPage({
         onToggleSelected={toggleSelected}
         onTogglePinned={togglePinned}
         onToggleExpanded={toggleExpanded}
-        onToggleSelected={toggleSelected}
         onDownloadAgain={openWithUrl}
         onPause={onPauseDownload}
         onResume={onResumeDownload}
@@ -815,16 +797,38 @@ export function DownloadsPage({
           </label>
         ) : null}
 
-        {selectedIdList.length > 0 ? (
-          <div className="selection-toolbar" role="toolbar" aria-label="Selected download actions">
-            <span className="selection-count">{selectedIdList.length} selected</span>
-            {selectedActive.length > 0 ? <button type="button" className="toolbar-btn" onClick={() => { onPauseDownloads(selectedActive); clearSelection(); }}>Pause</button> : null}
-            {selectedResumable.length > 0 ? <button type="button" className="toolbar-btn" onClick={() => { onResumeDownloads(selectedResumable); clearSelection(); }}>Resume</button> : null}
-            {selectedCancellable.length > 0 ? <button type="button" className="toolbar-btn" onClick={() => { onCancelDownloads(selectedCancellable); clearSelection(); }}>Cancel</button> : null}
-            {selectedDeletable.length > 0 ? <button type="button" className="toolbar-btn" onClick={() => { onDeleteDownloads(selectedDeletable); clearSelection(); }}>Remove</button> : null}
-            <button type="button" className="toolbar-btn" onClick={clearSelection}>Clear</button>
-          </div>
+        {typeOptions.length > 1 ? (
+          <label className="download-sort download-type-filter">
+            <span className="sr-only">Filter downloads by file type</span>
+            <select
+              value={activeType}
+              onChange={(event) => setTypeFilter(event.target.value)}
+              aria-label="Filter downloads by file type"
+            >
+              <option value="all">All types ({downloads.length})</option>
+              {typeOptions.map((option) => (
+                <option key={option.name} value={option.name}>
+                  {option.name} ({option.count})
+                </option>
+              ))}
+            </select>
+          </label>
         ) : null}
+
+        {(search || filter !== "all" || activeSource !== "all" || activeType !== "all") && (
+          <button
+            type="button"
+            className="toolbar-btn"
+            onClick={() => {
+              setSearch("");
+              setFilter("all");
+              setSource("all");
+              setTypeFilter("all");
+            }}
+          >
+            Reset filters
+          </button>
+        )}
 
         <div className="toolbar-cluster">
           {hasActive && (
@@ -1014,10 +1018,11 @@ export function DownloadsPage({
                 });
               }}
               aria-label="Select visible downloads"
-            /> Name
+            />
+            <button type="button" className={clsx("download-header-sort", sort === "name" && "active")} onClick={() => setSort("name")}>Name</button>
           </span>
-          <span>Size</span>
-          <span>Progress</span>
+          <button type="button" className={clsx("download-header-sort", sort === "size" && "active")} onClick={() => setSort("size")}>Size</button>
+          <button type="button" className={clsx("download-header-sort", sort === "progress" && "active")} onClick={() => setSort("progress")}>Progress</button>
           <span>Speed</span>
           <button
             type="button"

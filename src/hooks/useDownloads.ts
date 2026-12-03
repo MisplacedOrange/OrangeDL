@@ -49,6 +49,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   proxyUrl: null,
   maxConcurrentDownloads: 3,
   segmentConnections: 32,
+  defaultMaxRetries: 3,
   autoResumeInterruptedDownloads: false,
   downloadScheduleEnabled: false,
   downloadScheduleStartMinute: null,
@@ -307,10 +308,6 @@ export function useDownloads(pushToast: PushToast) {
           return sortDownloads(merged);
         });
       }
-      if (addedDownloads.length > 0) {
-        setDownloads((current) => sortDownloads([...current, ...addedDownloads]));
-      }
-      const added = addedDownloads.length;
       if (added > 0) {
         pushToast({
           title: added === 1 ? "Download added" : `${added} downloads added`,

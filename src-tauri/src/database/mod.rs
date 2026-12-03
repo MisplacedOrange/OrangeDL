@@ -20,6 +20,7 @@ const KEY_GLOBAL_SPEED_LIMIT_BPS: &str = "global_speed_limit_bps";
 const KEY_PROXY_URL: &str = "proxy_url";
 const KEY_MAX_CONCURRENT_DOWNLOADS: &str = "max_concurrent_downloads";
 const KEY_SEGMENT_CONNECTIONS: &str = "segment_connections";
+const KEY_DEFAULT_MAX_RETRIES: &str = "default_max_retries";
 const KEY_AUTO_RESUME_INTERRUPTED: &str = "auto_resume_interrupted_downloads";
 const KEY_DOWNLOAD_SCHEDULE_ENABLED: &str = "download_schedule_enabled";
 const KEY_DOWNLOAD_SCHEDULE_START: &str = "download_schedule_start_minute";
@@ -238,7 +239,7 @@ pub async fn find_active_download_by_url(pool: &SqlitePool, url: &str) -> Result
     let row = sqlx::query(
         r#"
         SELECT id, url, file_name, destination, temp_path, total_bytes, downloaded_bytes,
-               status, speed_bps, error, created_at, updated_at, speed_limit_bps,
+               status, speed_bps, error, created_at, updated_at, queued_at, speed_limit_bps,
                COALESCE(retry_count, 0) as retry_count,
                COALESCE(max_retries, 3) as max_retries,
                checksum_sha256, completed_at
@@ -263,7 +264,7 @@ pub async fn get_download(pool: &SqlitePool, id: &str) -> Result<Option<Download
                status, speed_bps, error, created_at, updated_at, queued_at, speed_limit_bps,
                COALESCE(retry_count, 0) as retry_count,
                COALESCE(max_retries, 3) as max_retries,
-               checksum_sha256
+               checksum_sha256, completed_at
         FROM downloads
         WHERE id = ?
         "#,
@@ -542,21 +543,17 @@ pub async fn set_all_downloading_to_paused(pool: &SqlitePool) -> Result<Vec<Stri
     Ok(ids)
 }
 
-pub async fn set_all_paused_to_queued(pool: &SqlitePool) -> Result<Vec<String>> {
-    let ids: Vec<String> = sqlx::query_scalar("SELECT id FROM downloads WHERE status = 'paused'")
-        .fetch_all(pool)
-        .await?;
-
-    if !ids.is_empty() {
-        sqlx::query(
-            "UPDATE downloads SET status = 'queued', updated_at = ? WHERE status = 'paused'",
-        )
-        .bind(now())
-        .execute(pool)
-        .await?;
-    }
-
-    Ok(ids)
+pub async fn set_all_paused_to_queued(pool: &SqlitePool) -> Result<Vec<Download>> {
+    let rows = sqlx::query(
+        "UPDATE downloads SET status = 'queued', updated_at = ? WHERE status = 'paused' RETURNING *",
+    )
+    .bind(now())
+    .fetch_all(pool)
+    .await?;
+    rows.into_iter()
+        .map(download_from_row)
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(Into::into)
 }
 
 pub async fn set_all_failed_to_queued(pool: &SqlitePool) -> Result<Vec<Download>> {
@@ -645,6 +642,7 @@ pub async fn get_app_settings(pool: &SqlitePool, app: &AppHandle) -> Result<AppS
             .map(ToOwned::to_owned),
         max_concurrent_downloads: get_u32(KEY_MAX_CONCURRENT_DOWNLOADS).unwrap_or(3),
         segment_connections: get_u32(KEY_SEGMENT_CONNECTIONS).unwrap_or(32).clamp(1, 64),
+        default_max_retries: get_u32(KEY_DEFAULT_MAX_RETRIES).unwrap_or(3).clamp(1, 20),
         auto_resume_interrupted_downloads: get_bool(KEY_AUTO_RESUME_INTERRUPTED, false),
         download_schedule_enabled: get_bool(KEY_DOWNLOAD_SCHEDULE_ENABLED, false),
         download_schedule_start_minute: get_u32(KEY_DOWNLOAD_SCHEDULE_START)
@@ -686,6 +684,43 @@ pub async fn get_max_concurrent_downloads(pool: &SqlitePool) -> Result<u32> {
         .unwrap_or(3);
 
     Ok(value)
+}
+
+pub async fn get_segment_connections(pool: &SqlitePool) -> Result<u32> {
+    let value = get_setting(pool, KEY_SEGMENT_CONNECTIONS)
+        .await?
+        .and_then(|v| v.parse::<u32>().ok())
+        .filter(|v| *v > 0)
+        .unwrap_or(32);
+
+    Ok(value.clamp(1, 64))
+}
+
+pub async fn get_notified_update_version(pool: &SqlitePool) -> Result<Option<String>> {
+    get_setting(pool, KEY_NOTIFIED_UPDATE_VERSION).await
+}
+
+pub async fn set_notified_update_version(pool: &SqlitePool, value: &str) -> Result<()> {
+    set_setting(pool, KEY_NOTIFIED_UPDATE_VERSION, value).await
+}
+
+pub async fn download_schedule_window(pool: &SqlitePool) -> Result<Option<(u32, u32)>> {
+    let enabled = get_setting(pool, KEY_DOWNLOAD_SCHEDULE_ENABLED)
+        .await?
+        .as_deref()
+        == Some("true");
+    if !enabled {
+        return Ok(None);
+    }
+    let start = get_setting(pool, KEY_DOWNLOAD_SCHEDULE_START)
+        .await?
+        .and_then(|value| value.parse::<u32>().ok())
+        .filter(|value| *value < 1440);
+    let end = get_setting(pool, KEY_DOWNLOAD_SCHEDULE_END)
+        .await?
+        .and_then(|value| value.parse::<u32>().ok())
+        .filter(|value| *value < 1440);
+    Ok(start.zip(end))
 }
 
 pub async fn count_downloading(pool: &SqlitePool) -> Result<u32> {
@@ -730,6 +765,32 @@ pub async fn save_app_settings(pool: &SqlitePool, settings: &AppSettings) -> Res
             Some(settings.max_concurrent_downloads.max(1).to_string()),
         ),
         (
+            KEY_SEGMENT_CONNECTIONS,
+            Some(settings.segment_connections.clamp(1, 64).to_string()),
+        ),
+        (
+            KEY_DEFAULT_MAX_RETRIES,
+            Some(settings.default_max_retries.clamp(1, 20).to_string()),
+        ),
+        (
+            KEY_DOWNLOAD_SCHEDULE_ENABLED,
+            Some(bool_value(settings.download_schedule_enabled)),
+        ),
+        (
+            KEY_DOWNLOAD_SCHEDULE_START,
+            settings
+                .download_schedule_start_minute
+                .filter(|value| *value < 1440)
+                .map(|value| value.to_string()),
+        ),
+        (
+            KEY_DOWNLOAD_SCHEDULE_END,
+            settings
+                .download_schedule_end_minute
+                .filter(|value| *value < 1440)
+                .map(|value| value.to_string()),
+        ),
+        (
             KEY_AUTO_RESUME_INTERRUPTED,
             Some(bool_value(settings.auto_resume_interrupted_downloads)),
         ),
@@ -745,6 +806,15 @@ pub async fn save_app_settings(pool: &SqlitePool, settings: &AppSettings) -> Res
         (
             KEY_BACKGROUND_UPDATE_NOTIFICATIONS,
             Some(bool_value(settings.background_update_notifications)),
+        ),
+        (
+            KEY_PROXY_URL,
+            settings
+                .proxy_url
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(ToOwned::to_owned),
         ),
         (
             KEY_AUTO_OPEN_FOLDER_ON_COMPLETION,
@@ -768,7 +838,15 @@ pub async fn save_app_settings(pool: &SqlitePool, settings: &AppSettings) -> Res
             KEY_FIRST_RUN_COMPLETED,
             Some(bool_value(settings.first_run_completed)),
         ),
+        (
+            KEY_CATEGORIZE_DOWNLOADS_BY_TYPE,
+            Some(bool_value(settings.categorize_downloads_by_type)),
+        ),
         (KEY_THEME, Some(settings.theme.clone())),
+        (
+            KEY_DEFAULT_VIDEO_QUALITY,
+            Some(settings.default_video_quality.clone()),
+        ),
     ];
 
     for (key, value) in entries {
@@ -802,91 +880,11 @@ pub async fn save_app_settings(pool: &SqlitePool, settings: &AppSettings) -> Res
     Ok(())
 }
 
-pub async fn set_default_download_directory(pool: &SqlitePool, directory: &str) -> Result<()> {
-    set_setting(pool, KEY_DEFAULT_DOWNLOAD_DIRECTORY, directory).await
-}
-
-pub async fn set_default_speed_limit(
-    pool: &SqlitePool,
-    speed_limit_bps: Option<u64>,
-) -> Result<()> {
-    set_optional_u64(pool, KEY_DEFAULT_SPEED_LIMIT_BPS, speed_limit_bps).await
-}
-
-pub async fn set_global_speed_limit(pool: &SqlitePool, speed_limit_bps: Option<u64>) -> Result<()> {
-    set_optional_u64(pool, KEY_GLOBAL_SPEED_LIMIT_BPS, speed_limit_bps).await
-}
-
-pub async fn set_proxy_url(pool: &SqlitePool, value: Option<&str>) -> Result<()> {
-    match value.map(str::trim).filter(|value| !value.is_empty()) {
-        Some(value) => set_setting(pool, KEY_PROXY_URL, value).await,
-        None => delete_setting(pool, KEY_PROXY_URL).await,
-    }
-}
-
 pub async fn get_proxy_url(pool: &SqlitePool) -> Result<Option<String>> {
     Ok(get_setting(pool, KEY_PROXY_URL)
         .await?
         .map(|value| value.trim().to_owned())
         .filter(|value| !value.is_empty()))
-}
-
-pub async fn set_max_concurrent_downloads(pool: &SqlitePool, value: u32) -> Result<()> {
-    set_setting(
-        pool,
-        KEY_MAX_CONCURRENT_DOWNLOADS,
-        &value.max(1).to_string(),
-    )
-    .await
-}
-
-pub async fn set_auto_resume_interrupted(pool: &SqlitePool, value: bool) -> Result<()> {
-    set_setting(
-        pool,
-        KEY_AUTO_RESUME_INTERRUPTED,
-        if value { "true" } else { "false" },
-    )
-    .await
-}
-
-pub async fn set_close_to_tray(pool: &SqlitePool, value: bool) -> Result<()> {
-    set_bool_setting(pool, KEY_CLOSE_TO_TRAY, value).await
-}
-
-pub async fn set_notifications_enabled(pool: &SqlitePool, value: bool) -> Result<()> {
-    set_bool_setting(pool, KEY_NOTIFICATIONS_ENABLED, value).await
-}
-
-pub async fn set_notification_sound(pool: &SqlitePool, value: bool) -> Result<()> {
-    set_bool_setting(pool, KEY_NOTIFICATION_SOUND, value).await
-}
-
-pub async fn set_background_update_notifications(pool: &SqlitePool, value: bool) -> Result<()> {
-    set_bool_setting(pool, KEY_BACKGROUND_UPDATE_NOTIFICATIONS, value).await
-}
-
-pub async fn set_auto_open_folder_on_completion(pool: &SqlitePool, value: bool) -> Result<()> {
-    set_bool_setting(pool, KEY_AUTO_OPEN_FOLDER_ON_COMPLETION, value).await
-}
-
-pub async fn set_categorize_downloads_by_type(pool: &SqlitePool, value: bool) -> Result<()> {
-    set_bool_setting(pool, KEY_CATEGORIZE_DOWNLOADS_BY_TYPE, value).await
-}
-
-pub async fn set_history_retention_days(pool: &SqlitePool, value: Option<u32>) -> Result<()> {
-    set_optional_u32(pool, KEY_HISTORY_RETENTION_DAYS, value).await
-}
-
-pub async fn set_history_max_rows(pool: &SqlitePool, value: Option<u32>) -> Result<()> {
-    set_optional_u32(pool, KEY_HISTORY_MAX_ROWS, value).await
-}
-
-pub async fn set_first_run_completed(pool: &SqlitePool, value: bool) -> Result<()> {
-    set_bool_setting(pool, KEY_FIRST_RUN_COMPLETED, value).await
-}
-
-pub async fn set_theme(pool: &SqlitePool, theme: &str) -> Result<()> {
-    set_setting(pool, KEY_THEME, theme).await
 }
 
 pub async fn update_download_max_retries(
@@ -975,6 +973,26 @@ pub async fn update_download_destination(
         .bind(id)
         .execute(pool)
         .await?;
+    Ok(())
+}
+
+pub async fn update_download_paths(
+    pool: &SqlitePool,
+    id: &str,
+    destination: &str,
+    temp_path: &str,
+    file_name: &str,
+) -> Result<()> {
+    sqlx::query(
+        "UPDATE downloads SET destination = ?, temp_path = ?, file_name = ?, updated_at = ? WHERE id = ?",
+    )
+    .bind(destination)
+    .bind(temp_path)
+    .bind(file_name)
+    .bind(now())
+    .bind(id)
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
@@ -1110,7 +1128,7 @@ async fn set_setting(pool: &SqlitePool, key: &str, value: &str) -> Result<()> {
     Ok(())
 }
 
-fn now() -> String {
+pub(crate) fn now() -> String {
     chrono::Utc::now().to_rfc3339()
 }
 

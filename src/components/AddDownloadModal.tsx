@@ -37,6 +37,16 @@ interface AddDownloadModalProps {
   onVideoUrl?: (url: string) => void;
 }
 
+const EMPTY_URLS: readonly string[] = [];
+
+function canonicalizeUrl(value: string): string {
+  try {
+    return new URL(value.trim()).href;
+  } catch {
+    return value.trim().toLowerCase();
+  }
+}
+
 function expandNumericSequence(url: string): string[] {
   const match = url.match(/\[(\d+)-(\d+)(?::(\d+))?\]/);
   if (!match || match.index === undefined) return [url];
@@ -82,6 +92,7 @@ export function AddDownloadModal({
   const [directory, setDirectory] = useState(defaultDirectory);
   const [speedLimit, setSpeedLimit] = useState("");
   const [checksum, setChecksum] = useState("");
+  const [startPaused, setStartPaused] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [preflight, setPreflight] = useState<PreflightResult | null>(null);
@@ -120,6 +131,7 @@ export function AddDownloadModal({
       setDirectory(defaultDirectory);
       setSpeedLimit("");
       setChecksum("");
+      setStartPaused(false);
       setError("");
       setPreflight(null);
     }
@@ -245,6 +257,7 @@ export function AddDownloadModal({
         directory: directory.trim() || null,
         speedLimitBps,
         checksumSha256: !isMulti && checksumSha256 ? checksumSha256 : null,
+        startPaused,
       }));
       await onSubmit(requests);
       setUrlText("");
@@ -252,6 +265,7 @@ export function AddDownloadModal({
       setDirectory(defaultDirectory);
       setSpeedLimit("");
       setChecksum("");
+      setStartPaused(false);
       onClose();
     } catch (submitError) {
       setError(String(submitError));
@@ -324,6 +338,12 @@ export function AddDownloadModal({
           </button>
           <span className="text-xs text-text-muted">Plain-text files, one link per line</span>
         </div>
+
+        {urls.some((url) => url.toLowerCase().startsWith("http://")) && (
+          <div className="modal-warning mt-2" role="note">
+            Plain HTTP URLs are not encrypted or integrity-protected.
+          </div>
+        )}
 
         {/* Video URL banner */}
         {singleUrl && isVideoUrl(singleUrl) && onVideoUrl && (
@@ -407,19 +427,6 @@ export function AddDownloadModal({
               />
             </label>
           </div>
-        )}
-
-        {!isMulti && (
-          <label className="mt-4 block">
-            <span className="field-label">Expected SHA256</span>
-            <input
-              value={checksum}
-              onChange={(event) => setChecksum(event.target.value)}
-              className="field-input h-12 font-mono text-sm"
-              placeholder="Optional integrity hash"
-              aria-label="Expected SHA256 checksum"
-            />
-          </label>
         )}
 
         {/* Save-to folder */}

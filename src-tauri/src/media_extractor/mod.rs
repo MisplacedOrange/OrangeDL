@@ -371,6 +371,7 @@ fn parse_progress(line: &str) -> Option<YtDlpProgress> {
 
 /// Run yt-dlp for the given URL and quality, writing output into `temp_dir`.
 /// Returns the path of the completed output file, or an error string.
+#[allow(clippy::too_many_arguments)]
 pub async fn run_ytdlp(
     url: &str,
     quality: &str,
@@ -378,6 +379,7 @@ pub async fn run_ytdlp(
     ytdlp_path: &Path,
     token: &CancellationToken,
     limit_bps: Option<u64>,
+    concurrent_fragments: usize,
     mut on_progress: impl FnMut(YtDlpProgress) + Send,
 ) -> Result<PathBuf> {
     tokio::fs::create_dir_all(temp_dir).await?;
@@ -400,7 +402,7 @@ pub async fn run_ytdlp(
         "--no-warnings".to_owned(),
         "--newline".to_owned(),
         "--concurrent-fragments".to_owned(),
-        "32".to_owned(),
+        concurrent_fragments,
         "--progress-template".to_owned(),
         progress_template.to_owned(),
         "--continue".to_owned(),

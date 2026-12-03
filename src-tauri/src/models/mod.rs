@@ -66,6 +66,8 @@ pub struct StartDownloadRequest {
     pub speed_limit_bps: Option<u64>,
     #[serde(default)]
     pub checksum_sha256: Option<String>,
+    #[serde(default)]
+    pub start_paused: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -77,6 +79,7 @@ pub struct AppSettings {
     pub proxy_url: Option<String>,
     pub max_concurrent_downloads: u32,
     pub segment_connections: u32,
+    pub default_max_retries: u32,
     pub auto_resume_interrupted_downloads: bool,
     pub download_schedule_enabled: bool,
     pub download_schedule_start_minute: Option<u32>,
@@ -189,6 +192,7 @@ pub struct Download {
     pub created_at: String,
     pub updated_at: String,
     pub completed_at: Option<String>,
+    pub queued_at: Option<String>,
     pub speed_limit_bps: Option<u64>,
     pub retry_count: u32,
     pub max_retries: u32,
@@ -220,8 +224,9 @@ impl Download {
             status: DownloadStatus::Queued,
             error: None,
             created_at: now.clone(),
-            updated_at: now,
+            updated_at: now.clone(),
             completed_at: None,
+            queued_at: Some(now),
             speed_limit_bps,
             retry_count: 0,
             max_retries: 3,
@@ -245,6 +250,7 @@ pub struct DownloadRow {
     pub created_at: String,
     pub updated_at: String,
     pub completed_at: Option<String>,
+    pub queued_at: Option<String>,
     pub speed_limit_bps: Option<i64>,
     pub retry_count: i64,
     pub max_retries: i64,
@@ -279,6 +285,7 @@ impl From<DownloadRow> for Download {
             created_at: row.created_at,
             updated_at: row.updated_at,
             completed_at: row.completed_at,
+            queued_at: row.queued_at,
             speed_limit_bps: row.speed_limit_bps.and_then(non_negative_u64),
             retry_count: row.retry_count.max(0) as u32,
             max_retries: row.max_retries.max(0) as u32,

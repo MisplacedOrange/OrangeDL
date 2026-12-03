@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 use tokio::fs::OpenOptions;
-use tokio::io::{AsyncSeekExt, AsyncWriteExt};
+use tokio::io::{AsyncSeekExt, AsyncWriteExt, BufWriter};
 use tokio::sync::{Mutex, Semaphore};
 use tokio_util::sync::CancellationToken;
 use url::Url;
@@ -253,6 +253,7 @@ pub(super) async fn download_segmented(
     progress: Arc<AtomicU64>,
     limit_bps: Arc<AtomicU64>,
     connection_limiter: Arc<Semaphore>,
+    connection_count: usize,
 ) -> Result<SegmentedExit> {
     let layout = SegmentLayout::new(total_bytes);
     let state_path = state_path_for(temp_path);
@@ -804,6 +805,7 @@ pub(super) mod tests {
             Arc::clone(&progress),
             limit,
             Arc::new(Semaphore::new(4)),
+            4,
         )
         .await
         .unwrap();
@@ -907,6 +909,7 @@ pub(super) mod tests {
             first_progress,
             Arc::new(AtomicU64::new(0)),
             Arc::new(Semaphore::new(4)),
+            4,
         )
         .await
         .unwrap();
@@ -928,6 +931,7 @@ pub(super) mod tests {
             Arc::clone(&resumed_progress),
             Arc::new(AtomicU64::new(0)),
             Arc::new(Semaphore::new(4)),
+            4,
         )
         .await
         .unwrap();

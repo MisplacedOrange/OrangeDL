@@ -67,7 +67,19 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
   const [directory, setDirectory] = useState(settings.defaultDownloadDirectory);
   const [defaultSpeedLimit, setDefaultSpeedLimit] = useState(mbps(settings.defaultSpeedLimitBps));
   const [globalSpeedLimit, setGlobalSpeedLimit] = useState(mbps(settings.globalSpeedLimitBps));
+  const [proxyUrl, setProxyUrl] = useState(settings.proxyUrl ?? "");
   const [maxConcurrent, setMaxConcurrent] = useState(String(settings.maxConcurrentDownloads));
+  const [segmentConnections, setSegmentConnections] = useState(String(settings.segmentConnections ?? 32));
+  const [defaultMaxRetries, setDefaultMaxRetries] = useState(String(settings.defaultMaxRetries ?? 3));
+  const [downloadScheduleEnabled, setDownloadScheduleEnabled] = useState(
+    settings.downloadScheduleEnabled ?? false,
+  );
+  const [downloadScheduleStart, setDownloadScheduleStart] = useState(
+    minutesToTime(settings.downloadScheduleStartMinute),
+  );
+  const [downloadScheduleEnd, setDownloadScheduleEnd] = useState(
+    minutesToTime(settings.downloadScheduleEndMinute),
+  );
   const [closeToTray, setCloseToTray] = useState(settings.closeToTray ?? true);
   const [notificationsEnabled, setNotificationsEnabled] = useState(
     settings.notificationsEnabled ?? true,
@@ -78,6 +90,9 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
   );
   const [autoOpenFolder, setAutoOpenFolder] = useState(
     settings.autoOpenFolderOnCompletion ?? false,
+  );
+  const [categorizeDownloads, setCategorizeDownloads] = useState(
+    settings.categorizeDownloadsByType ?? false,
   );
   const [autoResumeInterrupted, setAutoResumeInterrupted] = useState(
     settings.autoResumeInterruptedDownloads ?? false,
@@ -113,12 +128,19 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
     setDirectory(settings.defaultDownloadDirectory);
     setDefaultSpeedLimit(mbps(settings.defaultSpeedLimitBps));
     setGlobalSpeedLimit(mbps(settings.globalSpeedLimitBps));
+    setProxyUrl(settings.proxyUrl ?? "");
     setMaxConcurrent(String(settings.maxConcurrentDownloads));
+    setSegmentConnections(String(settings.segmentConnections ?? 32));
+    setDefaultMaxRetries(String(settings.defaultMaxRetries ?? 3));
+    setDownloadScheduleEnabled(settings.downloadScheduleEnabled ?? false);
+    setDownloadScheduleStart(minutesToTime(settings.downloadScheduleStartMinute));
+    setDownloadScheduleEnd(minutesToTime(settings.downloadScheduleEndMinute));
     setCloseToTray(settings.closeToTray ?? true);
     setNotificationsEnabled(settings.notificationsEnabled ?? true);
     setNotificationSound(settings.notificationSound ?? false);
     setBackgroundUpdateNotifications(settings.backgroundUpdateNotifications ?? false);
     setAutoOpenFolder(settings.autoOpenFolderOnCompletion ?? false);
+    setCategorizeDownloads(settings.categorizeDownloadsByType ?? false);
     setAutoResumeInterrupted(settings.autoResumeInterruptedDownloads ?? false);
     setHistoryRetentionDays(settings.historyRetentionDays ? String(settings.historyRetentionDays) : "");
     setHistoryMaxRows(settings.historyMaxRows ? String(settings.historyMaxRows) : "");
@@ -137,8 +159,14 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
       defaultDownloadDirectory: directory.trim(),
       defaultSpeedLimitBps: parseMbps(defaultSpeedLimit),
       globalSpeedLimitBps: parseMbps(globalSpeedLimit),
-      maxConcurrentDownloads: settings.maxConcurrentDownloads,
+      proxyUrl: proxyUrl.trim() || null,
+      maxConcurrentDownloads: parsePositiveInt(maxConcurrent, "Concurrent downloads") ?? 3,
+      segmentConnections: parsePositiveInt(segmentConnections, "Segment connections") ?? 32,
+      defaultMaxRetries: parsePositiveInt(defaultMaxRetries, "Default retry count") ?? 3,
       autoResumeInterruptedDownloads: autoResumeInterrupted,
+      downloadScheduleEnabled,
+      downloadScheduleStartMinute: timeToMinutes(downloadScheduleStart, "Schedule start"),
+      downloadScheduleEndMinute: timeToMinutes(downloadScheduleEnd, "Schedule end"),
       closeToTray,
       notificationsEnabled,
       notificationSound,
@@ -185,6 +213,7 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
         proxyUrl: parsed.proxyUrl ?? null,
         maxConcurrentDownloads: parsed.maxConcurrentDownloads ?? settings.maxConcurrentDownloads,
         segmentConnections: parsed.segmentConnections ?? settings.segmentConnections,
+        defaultMaxRetries: parsed.defaultMaxRetries ?? settings.defaultMaxRetries,
         autoResumeInterruptedDownloads: parsed.autoResumeInterruptedDownloads ?? settings.autoResumeInterruptedDownloads,
         downloadScheduleEnabled: parsed.downloadScheduleEnabled ?? settings.downloadScheduleEnabled,
         downloadScheduleStartMinute:
@@ -229,6 +258,11 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
     setDirectory("");
     setDefaultSpeedLimit("");
     setGlobalSpeedLimit("");
+    setProxyUrl("");
+    setMaxConcurrent("3");
+    setDefaultMaxRetries("3");
+    setAutoResumeInterrupted(false);
+    setCategorizeDownloads(false);
     setDownloadScheduleEnabled(false);
     setDownloadScheduleStart("");
     setDownloadScheduleEnd("");
@@ -313,6 +347,17 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
             </div>
             <small>The folder is created on save if it does not already exist.</small>
           </div>
+
+          <label className="settings-field">
+            <span>Connections per segmented download</span>
+            <input
+              value={segmentConnections}
+              onChange={(event) => setSegmentConnections(event.target.value)}
+              inputMode="numeric"
+              placeholder="32"
+            />
+            <small>1–64 connections; higher values help high-latency servers but use more network and memory.</small>
+          </label>
 
           <label className="settings-field">
             <span>Default video quality</span>
@@ -418,7 +463,7 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
           </label>
 
           <label className="settings-field">
-            <span>Default speed limit MB/s</span>
+            <span>Default speed limit MiB/s</span>
             <input
               value={defaultSpeedLimit}
               onChange={(event) => setDefaultSpeedLimit(event.target.value)}

@@ -27,6 +27,7 @@ export interface Download {
   createdAt: string;
   updatedAt: string;
   completedAt: string | null;
+  queuedAt: string | null;
   speedLimitBps: number | null;
   retryCount: number;
   maxRetries: number;
@@ -58,6 +59,13 @@ export interface StartDownloadRequest {
   directory?: string | null;
   speedLimitBps?: number | null;
   checksumSha256?: string | null;
+  startPaused?: boolean | null;
+}
+
+export interface BatchStartDownloadResult {
+  url: string;
+  download: Download | null;
+  error: string | null;
 }
 
 export interface UpdateDownloadOptionsRequest {
@@ -83,6 +91,7 @@ export interface AppSettings {
   proxyUrl: string | null;
   maxConcurrentDownloads: number;
   segmentConnections: number;
+  defaultMaxRetries: number;
   autoResumeInterruptedDownloads: boolean;
   downloadScheduleEnabled: boolean;
   downloadScheduleStartMinute: number | null;

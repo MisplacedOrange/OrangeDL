@@ -15,7 +15,6 @@ interface DownloadCardProps {
   onToggleSelected?: (id: string) => void;
   onTogglePinned?: (id: string) => void;
   onToggleExpanded?: (id: string) => void;
-  onToggleSelected?: (id: string) => void;
   onDownloadAgain?: (url: string) => void;
   onPause: (id: string) => void;
   onResume: (id: string) => void;
@@ -50,7 +49,6 @@ export const DownloadCard = memo(function DownloadCard({
   onToggleSelected,
   onTogglePinned,
   onToggleExpanded,
-  onToggleSelected,
   onDownloadAgain,
   onPause,
   onResume,
@@ -211,7 +209,7 @@ export const DownloadCard = memo(function DownloadCard({
               aria-label={`Select ${download.fileName}`}
             />
           ) : null}
-          <span className={clsx("file-kind", isComplete && "is-complete")} />
+          <span className={clsx("file-kind", fileKindModifier(download.fileName), isComplete && "is-complete")} />
           <div className="download-name-text">
             <div className="download-title-line">
               <h3 className="download-title truncate">{download.fileName}</h3>
