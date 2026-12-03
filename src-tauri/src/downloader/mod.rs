@@ -1753,10 +1753,19 @@ async fn effective_speed_limit(
     download_limit_bps: Option<u64>,
 ) -> Result<Option<u64>> {
     let global_limit_bps = database::get_global_speed_limit(pool).await?;
+    let active_count = if global_limit_bps.is_some() {
+        database::count_downloading(pool).await.unwrap_or(1)
+    } else {
+        1
+    };
+    let global_share_bps = global_limit_bps
+        .filter(|value| *value > 0)
+        .map(|value| (value / u64::from(active_count.max(1))).max(1));
+
     Ok(
         match (
             download_limit_bps.filter(|value| *value > 0),
-            global_limit_bps.filter(|value| *value > 0),
+            global_share_bps,
         ) {
             (Some(download), Some(global)) => Some(download.min(global)),
             (Some(download), None) => Some(download),
