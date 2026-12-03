@@ -525,7 +525,7 @@ export function DownloadsPage({
   // Keyboard shortcuts
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
-      const tag = (event.target as HTMLElement).tagName;
+      const tag = event.target instanceof HTMLElement ? event.target.tagName : "";
       const isInput = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
 
       if (event.ctrlKey || event.metaKey) {
