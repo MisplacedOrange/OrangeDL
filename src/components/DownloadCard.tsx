@@ -293,7 +293,7 @@ export const DownloadCard = memo(function DownloadCard({
           {onUpdateOptions ? (
             <div className="download-quick-edit" onClick={(event) => event.stopPropagation()}>
               <label>
-                <span>Limit MB/s</span>
+                <span>Limit MiB/s</span>
                 <input
                   value={speedDraft}
                   onChange={(event) => setSpeedDraft(event.target.value)}

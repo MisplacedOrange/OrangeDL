@@ -298,7 +298,7 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
           </div>
 
           <label className="settings-field">
-            <span>Default speed limit MB/s</span>
+            <span>Default speed limit MiB/s</span>
             <input
               value={defaultSpeedLimit}
               onChange={(event) => setDefaultSpeedLimit(event.target.value)}
@@ -314,7 +314,7 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
           </label>
 
           <label className="settings-field">
-            <span>Global speed limit MB/s</span>
+            <span>Global speed limit MiB/s</span>
             <input
               value={globalSpeedLimit}
               onChange={(event) => setGlobalSpeedLimit(event.target.value)}

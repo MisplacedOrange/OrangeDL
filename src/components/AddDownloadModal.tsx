@@ -272,7 +272,7 @@ export function AddDownloadModal({
             </label>
 
             <label className="block">
-              <span className="field-label">Limit MB/s</span>
+              <span className="field-label">Limit MiB/s</span>
               <input
                 value={speedLimit}
                 onChange={(event) => setSpeedLimit(event.target.value)}
@@ -309,7 +309,7 @@ export function AddDownloadModal({
 
         {isMulti && (
           <div className="mt-4">
-            <span className="field-label">Limit MB/s</span>
+            <span className="field-label">Limit MiB/s</span>
             <input
               value={speedLimit}
               onChange={(event) => setSpeedLimit(event.target.value)}
