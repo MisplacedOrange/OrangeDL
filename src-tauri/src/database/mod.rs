@@ -20,6 +20,9 @@ const KEY_GLOBAL_SPEED_LIMIT_BPS: &str = "global_speed_limit_bps";
 const KEY_MAX_CONCURRENT_DOWNLOADS: &str = "max_concurrent_downloads";
 const KEY_SEGMENT_CONNECTIONS: &str = "segment_connections";
 const KEY_AUTO_RESUME_INTERRUPTED: &str = "auto_resume_interrupted_downloads";
+const KEY_DOWNLOAD_SCHEDULE_ENABLED: &str = "download_schedule_enabled";
+const KEY_DOWNLOAD_SCHEDULE_START: &str = "download_schedule_start_minute";
+const KEY_DOWNLOAD_SCHEDULE_END: &str = "download_schedule_end_minute";
 const KEY_CLOSE_TO_TRAY: &str = "close_to_tray";
 const KEY_NOTIFICATIONS_ENABLED: &str = "notifications_enabled";
 const KEY_NOTIFICATION_SOUND: &str = "notification_sound";
@@ -600,6 +603,11 @@ pub async fn get_app_settings(pool: &SqlitePool, app: &AppHandle) -> Result<AppS
         max_concurrent_downloads: get_u32(KEY_MAX_CONCURRENT_DOWNLOADS).unwrap_or(3),
         segment_connections: get_u32(KEY_SEGMENT_CONNECTIONS).unwrap_or(32).clamp(1, 64),
         auto_resume_interrupted_downloads: get_bool(KEY_AUTO_RESUME_INTERRUPTED, false),
+        download_schedule_enabled: get_bool(KEY_DOWNLOAD_SCHEDULE_ENABLED, false),
+        download_schedule_start_minute: get_u32(KEY_DOWNLOAD_SCHEDULE_START)
+            .filter(|value| *value < 1440),
+        download_schedule_end_minute: get_u32(KEY_DOWNLOAD_SCHEDULE_END)
+            .filter(|value| *value < 1440),
         close_to_tray: get_bool(KEY_CLOSE_TO_TRAY, true),
         notifications_enabled: get_bool(KEY_NOTIFICATIONS_ENABLED, true),
         notification_sound: get_bool(KEY_NOTIFICATION_SOUND, false),
@@ -700,6 +708,43 @@ pub async fn set_auto_resume_interrupted(pool: &SqlitePool, value: bool) -> Resu
         if value { "true" } else { "false" },
     )
     .await
+}
+
+pub async fn set_download_schedule(
+    pool: &SqlitePool,
+    enabled: bool,
+    start_minute: Option<u32>,
+    end_minute: Option<u32>,
+) -> Result<()> {
+    set_bool_setting(pool, KEY_DOWNLOAD_SCHEDULE_ENABLED, enabled).await?;
+    match start_minute.filter(|value| *value < 1440) {
+        Some(value) => set_setting(pool, KEY_DOWNLOAD_SCHEDULE_START, &value.to_string()).await?,
+        None => set_setting(pool, KEY_DOWNLOAD_SCHEDULE_START, "").await?,
+    }
+    match end_minute.filter(|value| *value < 1440) {
+        Some(value) => set_setting(pool, KEY_DOWNLOAD_SCHEDULE_END, &value.to_string()).await?,
+        None => set_setting(pool, KEY_DOWNLOAD_SCHEDULE_END, "").await?,
+    }
+    Ok(())
+}
+
+pub async fn download_schedule_window(pool: &SqlitePool) -> Result<Option<(u32, u32)>> {
+    let enabled = get_setting(pool, KEY_DOWNLOAD_SCHEDULE_ENABLED)
+        .await?
+        .as_deref()
+        == Some("true");
+    if !enabled {
+        return Ok(None);
+    }
+    let start = get_setting(pool, KEY_DOWNLOAD_SCHEDULE_START)
+        .await?
+        .and_then(|value| value.parse::<u32>().ok())
+        .filter(|value| *value < 1440);
+    let end = get_setting(pool, KEY_DOWNLOAD_SCHEDULE_END)
+        .await?
+        .and_then(|value| value.parse::<u32>().ok())
+        .filter(|value| *value < 1440);
+    Ok(start.zip(end))
 }
 
 pub async fn set_close_to_tray(pool: &SqlitePool, value: bool) -> Result<()> {

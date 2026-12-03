@@ -385,6 +385,13 @@ impl DownloadManager {
             settings.auto_resume_interrupted_downloads,
         )
         .await?;
+        database::set_download_schedule(
+            &self.pool,
+            settings.download_schedule_enabled,
+            settings.download_schedule_start_minute,
+            settings.download_schedule_end_minute,
+        )
+        .await?;
         database::set_close_to_tray(&self.pool, settings.close_to_tray).await?;
         database::set_notifications_enabled(&self.pool, settings.notifications_enabled).await?;
         database::set_notification_sound(&self.pool, settings.notification_sound).await?;

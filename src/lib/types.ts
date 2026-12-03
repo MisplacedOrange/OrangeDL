@@ -80,6 +80,9 @@ export interface AppSettings {
   maxConcurrentDownloads: number;
   segmentConnections: number;
   autoResumeInterruptedDownloads: boolean;
+  downloadScheduleEnabled: boolean;
+  downloadScheduleStartMinute: number | null;
+  downloadScheduleEndMinute: number | null;
   closeToTray: boolean;
   notificationsEnabled: boolean;
   notificationSound: boolean;

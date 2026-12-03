@@ -4,6 +4,7 @@
 use crate::database;
 use crate::downloader::DownloadManager;
 use crate::models::ExecutorSummary;
+use chrono::Timelike;
 use sqlx::SqlitePool;
 use std::sync::Arc;
 use std::time::Duration;
@@ -54,6 +55,19 @@ impl DownloadExecutor {
     }
 
     async fn tick(&self) -> bool {
+        if let Ok(Some((start, end))) = database::download_schedule_window(&self.pool).await {
+            let now = chrono::Local::now();
+            let minute = now.hour() * 60 + now.minute();
+            let inside = if start <= end {
+                minute >= start && minute < end
+            } else {
+                minute >= start || minute < end
+            };
+            if !inside {
+                return self.emit_summary().await;
+            }
+        }
+
         let max_concurrent = database::get_max_concurrent_downloads(&self.pool)
             .await
             .unwrap_or(3) as usize;
