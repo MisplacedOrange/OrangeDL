@@ -8,6 +8,7 @@ use crate::models::{
     UpdateDownloadOptionsRequest,
 };
 use crate::AppState;
+use futures_util::StreamExt as _;
 use tauri::{AppHandle, State};
 
 #[tauri::command]
@@ -27,7 +28,7 @@ pub async fn start_downloads(
     state: State<'_, AppState>,
     requests: Vec<StartDownloadRequest>,
 ) -> Result<Vec<BatchStartDownloadResult>, String> {
-    let outcomes = futures_util::future::join_all(requests.into_iter().map(|request| {
+    let outcomes = futures_util::stream::iter(requests.into_iter().map(|request| {
         let manager = state.manager.clone();
         async move {
             let url = request.url.clone();
@@ -45,6 +46,8 @@ pub async fn start_downloads(
             }
         }
     }))
+    .buffered(8)
+    .collect::<Vec<_>>()
     .await;
     Ok(outcomes)
 }
