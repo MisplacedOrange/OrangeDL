@@ -44,7 +44,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   defaultSpeedLimitBps: null,
   globalSpeedLimitBps: null,
   maxConcurrentDownloads: 3,
-  defaultMaxRetries: 3,
+  segmentConnections: 32,
   autoResumeInterruptedDownloads: false,
   closeToTray: true,
   notificationsEnabled: true,

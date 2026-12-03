@@ -75,7 +75,7 @@ pub struct AppSettings {
     pub default_speed_limit_bps: Option<u64>,
     pub global_speed_limit_bps: Option<u64>,
     pub max_concurrent_downloads: u32,
-    pub default_max_retries: u32,
+    pub segment_connections: u32,
     pub auto_resume_interrupted_downloads: bool,
     pub close_to_tray: bool,
     pub notifications_enabled: bool,

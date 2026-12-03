@@ -377,7 +377,7 @@ impl DownloadManager {
         .await?;
         database::set_max_concurrent_downloads(&self.pool, settings.max_concurrent_downloads)
             .await?;
-        database::set_default_max_retries(&self.pool, settings.default_max_retries).await?;
+        database::set_segment_connections(&self.pool, settings.segment_connections).await?;
         self.notify.notify_one();
         database::set_auto_resume_interrupted(
             &self.pool,
@@ -1474,6 +1474,7 @@ impl DownloadManager {
                 control,
                 Arc::clone(&transfer_progress),
                 Arc::clone(&shared_limit_bps),
+                database::get_segment_connections(pool).await.unwrap_or(32) as usize,
             );
             tokio::pin!(transfer);
 

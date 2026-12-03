@@ -63,8 +63,8 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
   const [autoOpenFolder, setAutoOpenFolder] = useState(
     settings.autoOpenFolderOnCompletion ?? false,
   );
-  const [defaultMaxRetries, setDefaultMaxRetries] = useState(
-    String(settings.defaultMaxRetries ?? 3),
+  const [segmentConnections, setSegmentConnections] = useState(
+    String(settings.segmentConnections ?? 32),
   );
   const [historyRetentionDays, setHistoryRetentionDays] = useState(
     settings.historyRetentionDays ? String(settings.historyRetentionDays) : "",
@@ -99,7 +99,7 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
     setNotificationSound(settings.notificationSound ?? false);
     setBackgroundUpdateNotifications(settings.backgroundUpdateNotifications ?? false);
     setAutoOpenFolder(settings.autoOpenFolderOnCompletion ?? false);
-    setDefaultMaxRetries(String(settings.defaultMaxRetries ?? 3));
+    setSegmentConnections(String(settings.segmentConnections ?? 32));
     setHistoryRetentionDays(settings.historyRetentionDays ? String(settings.historyRetentionDays) : "");
     setHistoryMaxRows(settings.historyMaxRows ? String(settings.historyMaxRows) : "");
     setTheme(settings.theme);
@@ -117,7 +117,7 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
       defaultSpeedLimitBps: parseMbps(defaultSpeedLimit),
       globalSpeedLimitBps: parseMbps(globalSpeedLimit),
       maxConcurrentDownloads: settings.maxConcurrentDownloads,
-      defaultMaxRetries: parsePositiveInt(defaultMaxRetries, "Default retry count") ?? 3,
+      segmentConnections: parsePositiveInt(segmentConnections, "Segment connections") ?? 32,
       autoResumeInterruptedDownloads: settings.autoResumeInterruptedDownloads,
       closeToTray,
       notificationsEnabled,
@@ -159,7 +159,7 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
         defaultSpeedLimitBps: parsed.defaultSpeedLimitBps ?? null,
         globalSpeedLimitBps: parsed.globalSpeedLimitBps ?? null,
         maxConcurrentDownloads: parsed.maxConcurrentDownloads ?? settings.maxConcurrentDownloads,
-        defaultMaxRetries: parsed.defaultMaxRetries ?? settings.defaultMaxRetries,
+        segmentConnections: parsed.segmentConnections ?? settings.segmentConnections,
         autoResumeInterruptedDownloads: parsed.autoResumeInterruptedDownloads ?? settings.autoResumeInterruptedDownloads,
         closeToTray: parsed.closeToTray ?? settings.closeToTray,
         notificationsEnabled: parsed.notificationsEnabled ?? settings.notificationsEnabled,
@@ -203,7 +203,7 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
     setNotificationSound(false);
     setBackgroundUpdateNotifications(false);
     setAutoOpenFolder(false);
-    setDefaultMaxRetries("3");
+    setSegmentConnections("32");
     setHistoryRetentionDays("");
     setHistoryMaxRows("");
   }
@@ -278,6 +278,17 @@ export function SettingsPage({ settings, onSave, onCleanupHistory }: SettingsPag
             </div>
             <small>The folder is created on save if it does not already exist.</small>
           </div>
+
+          <label className="settings-field">
+            <span>Connections per segmented download</span>
+            <input
+              value={segmentConnections}
+              onChange={(event) => setSegmentConnections(event.target.value)}
+              inputMode="numeric"
+              placeholder="32"
+            />
+            <small>1–64 connections; higher values help high-latency servers but use more network and memory.</small>
+          </label>
 
           <label className="settings-field settings-field--checkbox">
             <input

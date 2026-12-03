@@ -18,7 +18,7 @@ const KEY_DEFAULT_DOWNLOAD_DIRECTORY: &str = "default_download_directory";
 const KEY_DEFAULT_SPEED_LIMIT_BPS: &str = "default_speed_limit_bps";
 const KEY_GLOBAL_SPEED_LIMIT_BPS: &str = "global_speed_limit_bps";
 const KEY_MAX_CONCURRENT_DOWNLOADS: &str = "max_concurrent_downloads";
-const KEY_DEFAULT_MAX_RETRIES: &str = "default_max_retries";
+const KEY_SEGMENT_CONNECTIONS: &str = "segment_connections";
 const KEY_AUTO_RESUME_INTERRUPTED: &str = "auto_resume_interrupted_downloads";
 const KEY_CLOSE_TO_TRAY: &str = "close_to_tray";
 const KEY_NOTIFICATIONS_ENABLED: &str = "notifications_enabled";
@@ -596,7 +596,7 @@ pub async fn get_app_settings(pool: &SqlitePool, app: &AppHandle) -> Result<AppS
         default_speed_limit_bps: get_u64(KEY_DEFAULT_SPEED_LIMIT_BPS),
         global_speed_limit_bps: get_u64(KEY_GLOBAL_SPEED_LIMIT_BPS),
         max_concurrent_downloads: get_u32(KEY_MAX_CONCURRENT_DOWNLOADS).unwrap_or(3),
-        default_max_retries: get_u32(KEY_DEFAULT_MAX_RETRIES).unwrap_or(3),
+        segment_connections: get_u32(KEY_SEGMENT_CONNECTIONS).unwrap_or(32).clamp(1, 64),
         auto_resume_interrupted_downloads: get_bool(KEY_AUTO_RESUME_INTERRUPTED, false),
         close_to_tray: get_bool(KEY_CLOSE_TO_TRAY, true),
         notifications_enabled: get_bool(KEY_NOTIFICATIONS_ENABLED, true),
@@ -656,8 +656,21 @@ pub async fn set_max_concurrent_downloads(pool: &SqlitePool, value: u32) -> Resu
     .await
 }
 
-pub async fn set_default_max_retries(pool: &SqlitePool, value: u32) -> Result<()> {
-    set_setting(pool, KEY_DEFAULT_MAX_RETRIES, &value.max(1).to_string()).await
+pub async fn set_segment_connections(pool: &SqlitePool, value: u32) -> Result<()> {
+    set_setting(
+        pool,
+        KEY_SEGMENT_CONNECTIONS,
+        &value.clamp(1, 64).to_string(),
+    )
+    .await
+}
+
+pub async fn get_segment_connections(pool: &SqlitePool) -> Result<u32> {
+    Ok(get_setting(pool, KEY_SEGMENT_CONNECTIONS)
+        .await?
+        .and_then(|value| value.parse::<u32>().ok())
+        .unwrap_or(32)
+        .clamp(1, 64))
 }
 
 pub async fn set_auto_resume_interrupted(pool: &SqlitePool, value: bool) -> Result<()> {
