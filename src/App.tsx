@@ -111,6 +111,7 @@ export default function App() {
     () => void runCommand(cleanupHistory),
     [cleanupHistory, runCommand],
   );
+  const handleNavigateToSettings = useCallback(() => setActivePage("settings"), []);
   
   // --- Window handlers -------------------------------------------------------
 
@@ -211,7 +212,7 @@ export default function App() {
               onClearCancelled={handleClearCancelled}
               onClearFailed={handleClearFailed}
               onCleanupHistory={handleCleanupHistory}
-              onNavigateToSettings={() => setActivePage("settings")}
+              onNavigateToSettings={handleNavigateToSettings}
               openAddModal={openAddModal}
               addModalInitialUrl={addModalInitialUrl}
               onAddModalOpened={clearOpenAddModal}
