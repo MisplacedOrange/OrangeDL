@@ -282,8 +282,8 @@ impl DownloadManager {
                     }
                         }
                     }
-                    _ = flush_interval.tick() => {
-                        if !pending_progress.is_empty() {
+                    _ = flush_interval.tick(), if !pending_progress.is_empty() => {
+                        {
                             let _ = app_for_events.emit("download-progress", &pending_progress);
                             pending_progress.clear();
                         }
