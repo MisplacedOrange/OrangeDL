@@ -34,7 +34,6 @@ use uuid::Uuid;
 
 pub type Result<T> = std::result::Result<T, DownloadError>;
 
-const MAX_RETRIES: usize = 3;
 const PROGRESS_EVENT_CAPACITY: usize = 256;
 
 enum DownloadEvent {
@@ -1152,6 +1151,12 @@ impl DownloadManager {
             publish_full(&progress_tx, download).await;
         }
 
+        let max_retries = database::get_download(&pool, &id)
+            .await
+            .ok()
+            .flatten()
+            .map(|download| download.max_retries as usize)
+            .unwrap_or(3);
         let mut attempt = 0;
 
         loop {
@@ -1175,10 +1180,10 @@ impl DownloadManager {
 
                     attempt += 1;
 
-                    if attempt <= MAX_RETRIES {
+                    if attempt <= max_retries {
                         let delay = exponential_backoff_delay(attempt);
                         let message = format!(
-                            "Retry {attempt}/{MAX_RETRIES} in {}s: {error}",
+                            "Retry {attempt}/{max_retries} in {}s: {error}",
                             delay.as_secs()
                         );
 
