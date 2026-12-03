@@ -1054,20 +1054,20 @@ impl DownloadManager {
                     .unwrap_or(&file_name)
                     .to_owned();
 
-                let _ =
-                    database::update_download_destination(&pool, &id, &final_dest_str, &final_name)
-                        .await;
-
                 let size = tokio::fs::metadata(&final_dest)
                     .await
                     .map(|m| m.len())
                     .unwrap_or(0);
-                let _ = database::update_progress(&pool, &id, size, Some(size), 0.0).await;
-
-                if let Ok(Some(d)) =
-                    database::set_status(&pool, &id, DownloadStatus::Completed, None).await
+                if let Ok(Some(download)) = database::complete_download(
+                    &pool,
+                    &id,
+                    size,
+                    Some(&final_dest_str),
+                    Some(&final_name),
+                )
+                .await
                 {
-                    publish_full(&progress_tx, d).await;
+                    publish_full(&progress_tx, download).await;
                 }
             }
             Err(media_extractor::MediaError::Cancelled) => {
@@ -1739,9 +1739,7 @@ async fn finalize_file(
         tokio::fs::rename(temp_path, destination).await?;
     }
 
-    database::update_progress(pool, id, final_size, Some(final_size), 0.0).await?;
-
-    if let Some(download) = database::set_status(pool, id, DownloadStatus::Completed, None).await? {
+    if let Some(download) = database::complete_download(pool, id, final_size, None, None).await? {
         publish_full(progress_tx, download).await;
     }
 

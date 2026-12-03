@@ -404,6 +404,46 @@ pub async fn set_status(
     get_download(pool, id).await
 }
 
+pub async fn complete_download(
+    pool: &SqlitePool,
+    id: &str,
+    final_size: u64,
+    destination: Option<&str>,
+    file_name: Option<&str>,
+) -> Result<Option<Download>> {
+    sqlx::query(
+        r#"
+        UPDATE downloads
+        SET destination = COALESCE(?, destination),
+            file_name = COALESCE(?, file_name),
+            total_bytes = ?,
+            downloaded_bytes = ?,
+            speed_bps = 0,
+            status = 'completed',
+            error = NULL,
+            completed_at = COALESCE(completed_at, ?),
+            updated_at = ?
+        WHERE id = ?
+        RETURNING id, url, file_name, destination, temp_path, total_bytes, downloaded_bytes,
+                  status, speed_bps, error, created_at, updated_at, speed_limit_bps,
+                  COALESCE(retry_count, 0) as retry_count,
+                  COALESCE(max_retries, 3) as max_retries,
+                  checksum_sha256
+        "#,
+    )
+    .bind(destination)
+    .bind(file_name)
+    .bind(to_i64(final_size))
+    .bind(to_i64(final_size))
+    .bind(now())
+    .bind(now())
+    .bind(id)
+    .try_map(download_from_row)
+    .fetch_optional(pool)
+    .await
+    .map_err(Into::into)
+}
+
 pub async fn set_total_bytes(pool: &SqlitePool, id: &str, total_bytes: Option<u64>) -> Result<()> {
     sqlx::query(
         r#"
