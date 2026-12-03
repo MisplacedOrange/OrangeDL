@@ -162,23 +162,25 @@ pub async fn fetch_video_info(url: &str, ytdlp_path: &Path) -> Result<VideoInfo>
 }
 
 fn parse_printed_video_info(output: &str, original_url: &str) -> Result<VideoInfo> {
-    let lines: Vec<&str> = output
-        .lines()
-        .filter(|line| !line.trim().is_empty())
-        .collect();
-    if lines.len() < 8 {
+    let mut lines = output.lines().filter(|line| !line.trim().is_empty());
+    let mut next_line = || lines.next();
+    let values: Vec<&str> = (0..8).filter_map(|_| next_line()).collect();
+    if values.len() < 8 {
         return Err(MediaError::Parse("incomplete video metadata output".into()));
     }
 
     let json_string = |line: &str| serde_json::from_str::<String>(line).ok();
-    let title = json_string(lines[0]).unwrap_or_else(|| "Video".to_owned());
-    let thumbnail_url = json_string(lines[1]);
-    let duration_secs = lines[2].parse::<f64>().ok().map(|duration| duration as u64);
-    let uploader = json_string(lines[3])
-        .or_else(|| json_string(lines[4]))
-        .or_else(|| json_string(lines[5]));
-    let webpage_url = json_string(lines[6]).unwrap_or_else(|| original_url.to_owned());
-    let extractor = json_string(lines[7]).unwrap_or_else(|| "unknown".to_owned());
+    let title = json_string(values[0]).unwrap_or_else(|| "Video".to_owned());
+    let thumbnail_url = json_string(values[1]);
+    let duration_secs = values[2]
+        .parse::<f64>()
+        .ok()
+        .map(|duration| duration as u64);
+    let uploader = json_string(values[3])
+        .or_else(|| json_string(values[4]))
+        .or_else(|| json_string(values[5]));
+    let webpage_url = json_string(values[6]).unwrap_or_else(|| original_url.to_owned());
+    let extractor = json_string(values[7]).unwrap_or_else(|| "unknown".to_owned());
 
     Ok(VideoInfo {
         title,
