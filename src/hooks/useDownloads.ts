@@ -96,11 +96,12 @@ export function useDownloads(pushToast: PushToast) {
   const applyDownloadProgress = useCallback((updates: DownloadProgress[]) => {
     setDownloads((current) => {
       let next: Download[] | null = null;
+      const indexById = new Map(current.map((item, index) => [item.id, index]));
 
       for (const progress of updates) {
         const rows = next ?? current;
-        const index = rows.findIndex((item) => item.id === progress.id);
-        if (index < 0) continue;
+        const index = indexById.get(progress.id);
+        if (index === undefined) continue;
 
         const previous = rows[index];
         if (
