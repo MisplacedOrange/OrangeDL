@@ -493,17 +493,19 @@ pub async fn set_total_bytes(pool: &SqlitePool, id: &str, total_bytes: Option<u6
 }
 
 pub async fn increment_retry_count(pool: &SqlitePool, id: &str) -> Result<u32> {
-    sqlx::query("UPDATE downloads SET retry_count = retry_count + 1, updated_at = ? WHERE id = ?")
-        .bind(now())
-        .bind(id)
-        .execute(pool)
-        .await?;
-
-    let count: i64 =
-        sqlx::query_scalar("SELECT COALESCE(retry_count, 0) FROM downloads WHERE id = ?")
-            .bind(id)
-            .fetch_one(pool)
-            .await?;
+    let count: i64 = sqlx::query_scalar(
+        r#"
+        UPDATE downloads
+        SET retry_count = retry_count + 1,
+            updated_at = ?
+        WHERE id = ?
+        RETURNING COALESCE(retry_count, 0)
+        "#,
+    )
+    .bind(now())
+    .bind(id)
+    .fetch_one(pool)
+    .await?;
 
     Ok(count.max(0) as u32)
 }
