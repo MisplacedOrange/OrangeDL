@@ -192,6 +192,11 @@ export function AddDownloadModal({
       return;
     }
 
+    if (!isMulti && checksum.trim() && !/^[a-f0-9]{64}$/i.test(checksum.trim())) {
+      setError("SHA256 checksums must be exactly 64 hexadecimal characters.");
+      return;
+    }
+
     setSubmitting(true);
     try {
       const requests: StartDownloadRequest[] = urls.map((url) => ({
