@@ -81,6 +81,7 @@ pub struct AppSettings {
     pub notification_sound: bool,
     pub background_update_notifications: bool,
     pub auto_open_folder_on_completion: bool,
+    pub organize_downloads_by_type: bool,
     pub history_retention_days: Option<u32>,
     pub history_max_rows: Option<u32>,
     pub first_run_completed: bool,

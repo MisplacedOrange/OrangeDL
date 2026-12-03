@@ -84,6 +84,7 @@ export interface AppSettings {
   notificationSound: boolean;
   backgroundUpdateNotifications: boolean;
   autoOpenFolderOnCompletion: boolean;
+  organizeDownloadsByType: boolean;
   historyRetentionDays: number | null;
   historyMaxRows: number | null;
   firstRunCompleted: boolean;
