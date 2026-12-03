@@ -769,7 +769,7 @@ impl DownloadManager {
         let content_type = headers
             .get(CONTENT_TYPE)
             .and_then(|v| v.to_str().ok())
-            .map(|s| s.split(';').next().unwrap_or(s).trim().to_owned());
+            .map(|s| s.split(';').next().unwrap_or_default().trim().to_owned());
 
         let supports_range = headers
             .get(ACCEPT_RANGES)
