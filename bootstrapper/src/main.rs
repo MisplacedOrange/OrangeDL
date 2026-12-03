@@ -732,7 +732,7 @@ fn download_segment_range(job: &SegmentJob<'_>, start: u64, end: u64) -> Result<
     let expected_len = end - start + 1;
     let mut written = 0_u64;
     let mut offset = start;
-    let mut buffer = [0_u8; 32 * 1024];
+    let mut buffer = [0_u8; 128 * 1024];
 
     while written < expected_len {
         if job.stop.load(Ordering::Relaxed) {
