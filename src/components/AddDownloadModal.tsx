@@ -77,6 +77,18 @@ export function extractUrls(text: string): string[] {
   return Array.from(new Set(extracted.flatMap((url) => expandNumericSequence(url.trim()))));
 }
 
+
+function validateUrl(url: string): string | null {
+  try {
+    const parsed = new URL(url.trim());
+    if (!["http:", "https:"].includes(parsed.protocol)) return "Only HTTP and HTTPS links are supported.";
+    if (parsed.username || parsed.password) return "URLs with embedded credentials are not supported.";
+  } catch {
+    return "Enter a valid download URL.";
+  }
+  return null;
+}
+
 export function AddDownloadModal({
   open,
   initialUrl = "",
@@ -212,17 +224,6 @@ export function AddDownloadModal({
   }, [open, onClose]);
 
   if (!open) return null;
-
-  function validateUrl(url: string): string | null {
-    try {
-      const parsed = new URL(url.trim());
-      if (!["http:", "https:"].includes(parsed.protocol)) return "Only HTTP and HTTPS links are supported.";
-      if (parsed.username || parsed.password) return "URLs with embedded credentials are not supported.";
-    } catch {
-      return "Enter a valid download URL.";
-    }
-    return null;
-  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
