@@ -12,6 +12,8 @@ import { SettingsPage } from "./pages/SettingsPage";
 import { applyTheme } from "./lib/themes";
 import type { PageId } from "./lib/types";
 
+const currentWindow = getCurrentWindow();
+
 export default function App() {
   const [activePage, setActivePage] = useState<PageId>("downloads");
   const { toasts, pushToast, removeToast } = useToasts();
@@ -141,15 +143,15 @@ export default function App() {
   // --- Window handlers -------------------------------------------------------
 
   const handleMinimizeWindow = useCallback(
-    () => void getCurrentWindow().minimize(),
+    () => void currentWindow.minimize(),
     [],
   );
   const handleToggleMaximizeWindow = useCallback(
-    () => void getCurrentWindow().toggleMaximize(),
+    () => void currentWindow.toggleMaximize(),
     [],
   );
   const handleCloseWindow = useCallback(
-    () => void getCurrentWindow().close(),
+    () => void currentWindow.close(),
     [],
   );
 
