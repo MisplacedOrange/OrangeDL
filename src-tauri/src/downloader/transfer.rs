@@ -560,20 +560,12 @@ async fn download_chunk(
 }
 
 async fn mark_chunk_completed(shared: &Arc<WorkerShared>, index: usize, len: u64) -> Result<()> {
-    let bytes = {
-        let mut state = shared.state.lock().await;
-        state.mark_completed(index, len);
-        if state.completed_chunks % STATE_PERSIST_INTERVAL == 0
-            || state.completed_chunks == state.layout.chunk_count
-        {
-            Some(state.serialize())
-        } else {
-            None
-        }
-    };
-
-    if let Some(bytes) = bytes {
-        persist_state_bytes(&shared.state_path, &bytes).await?;
+    let mut state = shared.state.lock().await;
+    state.mark_completed(index, len);
+    if state.completed_chunks % STATE_PERSIST_INTERVAL == 0
+        || state.completed_chunks == state.layout.chunk_count
+    {
+        persist_state(&shared.state_path, &state).await?;
     }
     Ok(())
 }
@@ -583,15 +575,29 @@ async fn persist_state(path: &Path, state: &SegmentState) -> Result<()> {
 }
 
 async fn persist_state_bytes(path: &Path, bytes: &[u8]) -> Result<()> {
-    let mut file = OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(true)
-        .open(path)
-        .await?;
-    file.write_all(bytes).await?;
-    file.flush().await?;
-    Ok(())
+    let mut temporary_name = path.as_os_str().to_os_string();
+    temporary_name.push(".tmp");
+    let temporary_path = PathBuf::from(temporary_name);
+
+    let write_result = async {
+        let mut file = OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(true)
+            .open(&temporary_path)
+            .await?;
+        file.write_all(bytes).await?;
+        file.flush().await?;
+        file.sync_all().await?;
+        tokio::fs::rename(&temporary_path, path).await?;
+        Ok::<(), DownloadError>(())
+    }
+    .await;
+
+    if write_result.is_err() {
+        let _ = tokio::fs::remove_file(&temporary_path).await;
+    }
+    write_result
 }
 
 fn validate_content_range(
