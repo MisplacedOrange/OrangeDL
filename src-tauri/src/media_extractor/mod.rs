@@ -59,6 +59,7 @@ pub struct VideoInfo {
     pub extractor: String,
 }
 
+#[derive(Clone, Copy)]
 pub struct YtDlpProgress {
     pub downloaded_bytes: u64,
     pub total_bytes: Option<u64>,

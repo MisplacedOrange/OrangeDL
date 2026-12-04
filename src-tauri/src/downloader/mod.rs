@@ -24,7 +24,7 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::net::{IpAddr, ToSocketAddrs};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
@@ -49,7 +49,6 @@ const MAX_REDIRECTS: usize = 10;
 const MAX_IDLE_CONNECTIONS_PER_HOST: usize = 32;
 const PROGRESS_INTERVAL_MS: u64 = 750;
 const PROGRESS_PERSIST_INTERVAL: Duration = Duration::from_millis(3000);
-static PROGRESS_PERSIST_COUNTER: AtomicUsize = AtomicUsize::new(0);
 const STALL_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_FILE_NAME_CHARS: usize = 180;
 const INTENT_NONE: u8 = 0;
@@ -1130,40 +1129,55 @@ impl DownloadManager {
                     .checked_sub(Duration::from_millis(PROGRESS_INTERVAL_MS))
                     .unwrap_or_else(Instant::now);
                 let mut pending: Option<media_extractor::YtDlpProgress> = None;
+                let mut latest: Option<media_extractor::YtDlpProgress> = None;
+                let mut samples_since_start = 0_usize;
 
-                let flush = |prog: media_extractor::YtDlpProgress, pool: &SqlitePool| {
-                    let pool = pool.clone();
-                    let id = id.clone();
-                    let tx = tx.clone();
-                    async move {
-                        let _ = publish_progress(
-                            &pool,
-                            &id,
-                            prog.downloaded_bytes,
-                            prog.total_bytes,
-                            prog.speed_bps,
-                            &tx,
-                        )
-                        .await;
-                    }
-                };
+                let flush =
+                    |prog: media_extractor::YtDlpProgress, pool: &SqlitePool, persist: bool| {
+                        let pool = pool.clone();
+                        let id = id.clone();
+                        let tx = tx.clone();
+                        async move {
+                            if persist {
+                                let _ = publish_progress(
+                                    &pool,
+                                    &id,
+                                    prog.downloaded_bytes,
+                                    prog.total_bytes,
+                                    prog.speed_bps,
+                                    &tx,
+                                )
+                                .await;
+                            } else {
+                                publish_ephemeral_progress(
+                                    &id,
+                                    prog.downloaded_bytes,
+                                    prog.total_bytes,
+                                    prog.speed_bps,
+                                    &tx,
+                                );
+                            }
+                        }
+                    };
 
                 while let Some(mut prog) = raw_rx.recv().await {
                     while let Ok(newer) = raw_rx.try_recv() {
                         prog = newer;
                     }
                     if last_emit.elapsed() >= Duration::from_millis(PROGRESS_INTERVAL_MS) {
-                        flush(prog, &pool).await;
+                        samples_since_start += 1;
+                        flush(prog, &pool, samples_since_start.is_multiple_of(4)).await;
                         last_emit = Instant::now();
                         pending = None;
                     } else {
                         pending = Some(prog);
                     }
+                    latest = Some(prog);
                 }
 
                 // Persist the final coalesced update once yt-dlp stops emitting.
-                if let Some(prog) = pending {
-                    flush(prog, &pool).await;
+                if let Some(prog) = pending.or(latest) {
+                    flush(prog, &pool, true).await;
                 }
             })
         };
@@ -2074,29 +2088,9 @@ async fn publish_progress(
     speed_bps: f64,
     progress_tx: &ProgressSender,
 ) -> Result<()> {
-    // UI samples are useful every PROGRESS_INTERVAL_MS, but SQLite only needs
-    // enough precision to resume after interruption. Persist one in four
-    // samples and keep the rest in memory, reducing routine progress writes by
-    // roughly 75%. Status transitions and completion still write immediately.
-    let persist = PROGRESS_PERSIST_COUNTER
-        .fetch_add(1, Ordering::Relaxed)
-        .is_multiple_of(4);
-    if persist {
-        if let Some(progress) =
-            database::update_progress(pool, id, downloaded_bytes, total_bytes, speed_bps).await?
-        {
-            publish_progress_sample(progress_tx, progress);
-        }
-    } else {
-        let progress = crate::models::DownloadProgress::new(
-            id.to_owned(),
-            total_bytes,
-            downloaded_bytes,
-            speed_bps,
-            database::estimate_eta(total_bytes, downloaded_bytes, speed_bps),
-            DownloadStatus::Downloading,
-            chrono::Utc::now().to_rfc3339(),
-        );
+    if let Some(progress) =
+        database::update_progress(pool, id, downloaded_bytes, total_bytes, speed_bps).await?
+    {
         publish_progress_sample(progress_tx, progress);
     }
 
