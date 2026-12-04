@@ -79,28 +79,14 @@ impl DownloadExecutor {
 
         if active_count < max_concurrent {
             let slots = (max_concurrent - active_count) as u32;
-            match database::get_next_queued_id_urls(&self.pool, slots).await {
+            let scan_limit = (slots.saturating_mul(4)).clamp(slots, 128);
+            match database::get_next_queued_id_urls(&self.pool, scan_limit).await {
                 Ok(queued) => {
                     let active_urls = database::get_downloading_urls(&self.pool)
                         .await
                         .unwrap_or_default();
-                    let mut host_counts = HashMap::new();
-                    for url in &active_urls {
-                        if let Some(host) = queue_host_key(url) {
-                            *host_counts.entry(host).or_insert(0_usize) += 1;
-                        }
-                    }
-
-                    for (id, url) in queued {
-                        let Some(host) = queue_host_key(&url) else {
-                            self.manager.spawn_queued_download(id);
-                            continue;
-                        };
-                        let count = host_counts.entry(host).or_insert(0);
-                        if *count < MAX_DOWNLOADS_PER_HOST {
-                            *count += 1;
-                            self.manager.spawn_queued_download(id);
-                        }
+                    for id in select_spawnable(queued, &active_urls, slots as usize) {
+                        self.manager.spawn_queued_download(id);
                     }
                 }
                 Err(e) => eprintln!("OrangeDL executor queue error: {e}"),
@@ -140,6 +126,36 @@ impl DownloadExecutor {
             }
         }
     }
+}
+
+fn select_spawnable(
+    queued: Vec<(String, String)>,
+    active_urls: &[String],
+    slots: usize,
+) -> Vec<String> {
+    let mut host_counts = HashMap::new();
+    for url in active_urls {
+        if let Some(host) = queue_host_key(url) {
+            *host_counts.entry(host).or_insert(0_usize) += 1;
+        }
+    }
+
+    let mut selected = Vec::new();
+    for (id, url) in queued {
+        if selected.len() >= slots {
+            break;
+        }
+        let Some(host) = queue_host_key(&url) else {
+            selected.push(id);
+            continue;
+        };
+        let count = host_counts.entry(host).or_insert(0);
+        if *count < MAX_DOWNLOADS_PER_HOST {
+            *count += 1;
+            selected.push(id);
+        }
+    }
+    selected
 }
 
 fn queue_host_key(url: &str) -> Option<String> {
@@ -182,5 +198,36 @@ fn format_speed_bps(bps: f64) -> String {
         format!("{:.1} KB/s", bps / 1024.0)
     } else {
         format!("{:.1} MB/s", bps / 1_048_576.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::select_spawnable;
+
+    #[test]
+    fn spawn_selection_skips_saturated_hosts_without_losing_priority_order() {
+        let queued = vec![
+            ("a1".to_owned(), "https://a.example/1".to_owned()),
+            ("a2".to_owned(), "https://a.example/2".to_owned()),
+            ("a3".to_owned(), "https://a.example/3".to_owned()),
+            ("b1".to_owned(), "https://b.example/1".to_owned()),
+        ];
+
+        assert_eq!(select_spawnable(queued, &[], 3), ["a1", "a2", "b1"]);
+    }
+
+    #[test]
+    fn spawn_selection_counts_active_downloads_toward_host_cap() {
+        let queued = vec![
+            ("a1".to_owned(), "https://a.example/1".to_owned()),
+            ("b1".to_owned(), "https://b.example/1".to_owned()),
+        ];
+        let active = vec![
+            "https://a.example/active-1".to_owned(),
+            "https://a.example/active-2".to_owned(),
+        ];
+
+        assert_eq!(select_spawnable(queued, &active, 2), ["b1"]);
     }
 }
