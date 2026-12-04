@@ -345,12 +345,20 @@ pub async fn get_executor_summary(pool: &SqlitePool) -> Result<ExecutorSummary> 
             COALESCE(SUM(status = 'completed'), 0) AS completed,
             COALESCE(SUM(status = 'failed'), 0) AS failed,
             COALESCE(SUM(status = 'cancelled'), 0) AS cancelled,
-            COALESCE(SUM(CASE WHEN status = 'downloading' THEN speed_bps ELSE 0 END), 0.0) AS total_speed_bps
+            COALESCE(SUM(CASE WHEN status = 'downloading' THEN speed_bps ELSE 0 END), 0.0) AS total_speed_bps,
+            (SELECT value FROM settings WHERE key = ?) AS max_concurrent_value
         FROM downloads
         "#,
     )
+    .bind(KEY_MAX_CONCURRENT_DOWNLOADS)
     .fetch_one(pool)
     .await?;
+
+    let max_concurrent = row
+        .try_get::<Option<String>, _>("max_concurrent_value")?
+        .and_then(|value| value.parse::<u32>().ok())
+        .filter(|value| *value > 0)
+        .unwrap_or(3);
 
     Ok(ExecutorSummary {
         active: row.try_get("active")?,
@@ -359,8 +367,8 @@ pub async fn get_executor_summary(pool: &SqlitePool) -> Result<ExecutorSummary> 
         completed: row.try_get("completed")?,
         failed: row.try_get("failed")?,
         cancelled: row.try_get("cancelled")?,
-        max_concurrent: get_max_concurrent_downloads(pool).await?,
-        total_speed_bps: row.try_get("total_speed_bps")?,
+        max_concurrent,
+        total_speed_bps: row.try_get::<f64, _>("total_speed_bps")?.max(0.0),
     })
 }
 
@@ -1043,16 +1051,6 @@ pub async fn get_completion_preferences(pool: &SqlitePool) -> Result<(bool, bool
     }
 
     Ok((notifications_enabled, auto_open_folder))
-}
-
-pub async fn get_max_concurrent_downloads(pool: &SqlitePool) -> Result<u32> {
-    let value = get_setting(pool, KEY_MAX_CONCURRENT_DOWNLOADS)
-        .await?
-        .and_then(|v| v.parse::<u32>().ok())
-        .filter(|v| *v > 0)
-        .unwrap_or(3);
-
-    Ok(value)
 }
 
 pub async fn get_segment_connections(pool: &SqlitePool) -> Result<u32> {
@@ -1744,8 +1742,8 @@ mod tests {
         set_setting(&pool, KEY_MAX_CONCURRENT_DOWNLOADS, "5")
             .await
             .expect("set");
-        let val = get_max_concurrent_downloads(&pool).await.expect("get");
-        assert_eq!(val, 5);
+        let summary = get_executor_summary(&pool).await.expect("summary");
+        assert_eq!(summary.max_concurrent, 5);
     }
 
     #[tokio::test]
