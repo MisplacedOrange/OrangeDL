@@ -1325,80 +1325,59 @@ impl DownloadManager {
             publish_full(&progress_tx, download).await;
         }
 
-        let max_retries = database::get_download(&pool, &id)
+        let (retry_count, max_retries) = database::get_download(&pool, &id)
             .await
             .ok()
             .flatten()
-            .map(|download| download.max_retries as usize)
-            .unwrap_or(3);
-        let mut attempt = 0;
+            .map(|download| (download.retry_count, download.max_retries))
+            .unwrap_or((0, 3));
 
-        loop {
-            if control.token.is_cancelled() {
+        match Self::download_once(
+            &id,
+            &client,
+            &pool,
+            &control,
+            &progress_tx,
+            &host_limiters,
+            &global_speed_limit_bps,
+            &active_tasks,
+        )
+        .await
+        {
+            Ok(DownloadExit::Completed) | Ok(DownloadExit::FailedPermanent) => {}
+            Ok(DownloadExit::Interrupted) => {
                 Self::finalize_interruption(&pool, &progress_tx, &id, &control).await;
-                break;
             }
-
-            match Self::download_once(
-                &id,
-                &client,
-                &pool,
-                &control,
-                &progress_tx,
-                &host_limiters,
-                &global_speed_limit_bps,
-                &active_tasks,
-            )
-            .await
-            {
-                Ok(DownloadExit::Completed) => break,
-                Ok(DownloadExit::Interrupted) => {
+            Err(error) => {
+                if control.token.is_cancelled() {
                     Self::finalize_interruption(&pool, &progress_tx, &id, &control).await;
-                    break;
+                    return;
                 }
-                Ok(DownloadExit::FailedPermanent) => break,
-                Err(error) => {
-                    if control.token.is_cancelled() {
-                        Self::finalize_interruption(&pool, &progress_tx, &id, &control).await;
-                        break;
+
+                if error.is_retryable() && retry_count < max_retries {
+                    let next_attempt = retry_count + 1;
+                    let delay = exponential_backoff_delay(next_attempt as usize);
+                    let message = format!(
+                        "Retry {next_attempt}/{max_retries} in {}s: {error}",
+                        delay.as_secs()
+                    );
+                    let retry_at = (chrono::Utc::now()
+                        + chrono::Duration::from_std(delay)
+                            .unwrap_or(chrono::Duration::seconds(10)))
+                    .to_rfc3339();
+
+                    if let Ok(Some(download)) =
+                        database::schedule_download_retry(&pool, &id, &retry_at, &message).await
+                    {
+                        publish_full(&progress_tx, download).await;
                     }
-
-                    attempt += 1;
-
-                    if error.is_retryable() && attempt <= max_retries {
-                        let delay = exponential_backoff_delay(attempt);
-                        let message = format!(
-                            "Retry {attempt}/{max_retries} in {}s: {error}",
-                            delay.as_secs()
-                        );
-
-                        let retry_at = (chrono::Utc::now()
-                            + chrono::Duration::from_std(delay)
-                                .unwrap_or(chrono::Duration::seconds(10)))
-                        .to_rfc3339();
-
-                        if let Ok(Some(download)) =
-                            database::schedule_download_retry(&pool, &id, &retry_at, &message).await
-                        {
-                            publish_full(&progress_tx, download).await;
-                        }
-
-                        tokio::select! {
-                            _ = tokio::time::sleep(delay) => {}
-                            _ = control.token.cancelled() => {
-                                Self::finalize_interruption(&pool, &progress_tx, &id, &control).await;
-                                break;
-                            }
-                        }
-                    } else {
-                        let message = error.to_string();
-                        if let Ok(Some(download)) =
-                            database::set_status(&pool, &id, DownloadStatus::Failed, Some(&message))
-                                .await
-                        {
-                            publish_full(&progress_tx, download).await;
-                        }
-                        break;
+                } else {
+                    let message = error.to_string();
+                    if let Ok(Some(download)) =
+                        database::set_status(&pool, &id, DownloadStatus::Failed, Some(&message))
+                            .await
+                    {
+                        publish_full(&progress_tx, download).await;
                     }
                 }
             }

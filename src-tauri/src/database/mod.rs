@@ -984,7 +984,7 @@ pub async fn schedule_download_retry(
     message: &str,
 ) -> Result<Option<Download>> {
     sqlx::query(
-        "UPDATE downloads SET retry_count = COALESCE(retry_count, 0) + 1, next_retry_at = ?, status = 'downloading', error = ?, updated_at = ? WHERE id = ? RETURNING *",
+        "UPDATE downloads SET retry_count = COALESCE(retry_count, 0) + 1, next_retry_at = ?, status = 'queued', error = ?, updated_at = ? WHERE id = ? RETURNING *",
     )
     .bind(retry_at)
     .bind(message)
@@ -1734,6 +1734,42 @@ mod tests {
             .expect("get_next_queued_ids");
 
         assert_eq!(queued.first().map(|(id, _)| id.as_str()), Some("third"));
+    }
+
+    #[tokio::test]
+    async fn scheduled_retry_is_queued_but_hidden_until_due() {
+        let pool = in_memory_pool().await;
+        let dl = crate::models::Download::new(
+            "retry".to_string(),
+            "https://example.com/retry.zip".to_string(),
+            "retry.zip".to_string(),
+            "/tmp/retry.zip".to_string(),
+            "/tmp/retry.zip.part".to_string(),
+            None,
+        );
+        insert_download(&pool, &dl).await.expect("insert");
+
+        let retry = schedule_download_retry(&pool, "retry", "2999-01-01T00:00:00Z", "retry later")
+            .await
+            .expect("schedule")
+            .expect("download exists");
+        assert_eq!(retry.status, crate::models::DownloadStatus::Queued);
+        assert!(get_next_queued_id_urls(&pool, 10)
+            .await
+            .expect("queued scan")
+            .is_empty());
+
+        schedule_download_retry(&pool, "retry", "2000-01-01T00:00:00Z", "retry due")
+            .await
+            .expect("schedule");
+        assert_eq!(
+            get_next_queued_id_urls(&pool, 10)
+                .await
+                .expect("queued scan")
+                .first()
+                .map(|(id, _)| id.as_str()),
+            Some("retry")
+        );
     }
 
     #[tokio::test]
