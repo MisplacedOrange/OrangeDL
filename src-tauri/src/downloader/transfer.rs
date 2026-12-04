@@ -588,7 +588,6 @@ async fn persist_state_bytes(path: &Path, bytes: &[u8]) -> Result<()> {
             .await?;
         file.write_all(bytes).await?;
         file.flush().await?;
-        file.sync_all().await?;
         tokio::fs::rename(&temporary_path, path).await?;
         Ok::<(), DownloadError>(())
     }
