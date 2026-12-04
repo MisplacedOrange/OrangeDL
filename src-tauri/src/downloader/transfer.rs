@@ -22,6 +22,7 @@ const MIN_CHUNK_SIZE: u64 = 256 * 1024;
 const MAX_CHUNK_SIZE: u64 = 8 * 1024 * 1024;
 const TARGET_CHUNK_COUNT: u64 = 128;
 const STATE_PERSIST_INTERVAL: usize = 4;
+const TARGET_REQUEST_BYTES: u64 = 2 * 1024 * 1024;
 const THROTTLE_BATCH_SIZE: u64 = 64 * 1024;
 const STATE_MAGIC: &[u8; 8] = b"ODLSEG01";
 const STATE_HEADER_LEN: usize = 8 + 8 + 8 + 4;
@@ -245,12 +246,22 @@ impl Drop for ProgressBatch {
     }
 }
 
+fn request_chunk_count(layout: SegmentLayout, worker_count: usize) -> usize {
+    let latency_batch = TARGET_REQUEST_BYTES.div_ceil(layout.chunk_size) as usize;
+    let parallelism_batch = layout
+        .chunk_count
+        .div_ceil(worker_count.saturating_mul(2).max(1))
+        .max(1);
+    latency_batch.min(parallelism_batch).max(1)
+}
+
 struct WorkerShared {
     client: Client,
     url: Url,
     temp_path: PathBuf,
     state_path: PathBuf,
     layout: SegmentLayout,
+    request_chunk_count: usize,
     initial_bitmap: Vec<u8>,
     next_chunk: AtomicUsize,
     progress: Arc<AtomicU64>,
@@ -325,6 +336,7 @@ pub(super) async fn download_segmented(
         .filter(|value| !value.starts_with("W/"))
         .or(last_modified)
         .and_then(|value| HeaderValue::from_str(value).ok());
+    let worker_count = connection_count.clamp(1, 64).min(layout.chunk_count);
     let worker_token = control.token.child_token();
     let shared = Arc::new(WorkerShared {
         client: client.clone(),
@@ -332,6 +344,7 @@ pub(super) async fn download_segmented(
         temp_path: temp_path.to_path_buf(),
         state_path,
         layout,
+        request_chunk_count: request_chunk_count(layout, worker_count),
         initial_bitmap,
         next_chunk: AtomicUsize::new(0),
         progress,
@@ -342,7 +355,6 @@ pub(super) async fn download_segmented(
         if_range,
     });
 
-    let worker_count = connection_count.clamp(1, 64).min(layout.chunk_count);
     let mut handles = Vec::with_capacity(worker_count);
     for _ in 0..worker_count {
         let shared = Arc::clone(&shared);
@@ -415,32 +427,48 @@ async fn run_worker(shared: Arc<WorkerShared>) -> Result<bool> {
             return Ok(false);
         }
 
-        let index = shared.next_chunk.fetch_add(1, Ordering::Relaxed);
-        if index >= shared.layout.chunk_count {
+        let batch_start = shared
+            .next_chunk
+            .fetch_add(shared.request_chunk_count, Ordering::Relaxed);
+        if batch_start >= shared.layout.chunk_count {
             return Ok(true);
         }
+        let batch_end = (batch_start + shared.request_chunk_count).min(shared.layout.chunk_count);
 
-        if SegmentState::is_completed(&shared.initial_bitmap, index) {
-            continue;
-        }
+        let mut index = batch_start;
+        while index < batch_end {
+            while index < batch_end && SegmentState::is_completed(&shared.initial_bitmap, index) {
+                index += 1;
+            }
+            if index >= batch_end {
+                break;
+            }
 
-        match download_chunk(Arc::clone(&shared), &mut file, index).await {
-            Ok(true) => {}
-            Ok(false) => return Ok(false),
-            Err(error) => {
-                shared.worker_token.cancel();
-                return Err(error);
+            let extent_start = index;
+            while index < batch_end && !SegmentState::is_completed(&shared.initial_bitmap, index) {
+                index += 1;
+            }
+
+            match download_chunk_extent(Arc::clone(&shared), &mut file, extent_start, index).await {
+                Ok(true) => {}
+                Ok(false) => return Ok(false),
+                Err(error) => {
+                    shared.worker_token.cancel();
+                    return Err(error);
+                }
             }
         }
     }
 }
 
-async fn download_chunk(
+async fn download_chunk_extent(
     shared: Arc<WorkerShared>,
     file: &mut BufWriter<tokio::fs::File>,
-    index: usize,
+    first_index: usize,
+    end_index: usize,
 ) -> Result<bool> {
-    let (start, end) = shared.layout.chunk_range(index);
+    let (start, _) = shared.layout.chunk_range(first_index);
+    let (_, end) = shared.layout.chunk_range(end_index - 1);
     let expected_len = end - start + 1;
     let _connection_permit = shared
         .connection_limiter
@@ -496,6 +524,9 @@ async fn download_chunk(
     let mut progress_batch = ProgressBatch::new(Arc::clone(&shared.progress));
     let mut written = 0_u64;
     let mut pending_throttle = 0_u64;
+    let mut position = start;
+    let mut next_index = first_index;
+    let mut next_boundary = shared.layout.chunk_range(next_index).1 + 1;
 
     loop {
         let chunk = tokio::select! {
@@ -529,8 +560,25 @@ async fn download_chunk(
 
         file.write_all(&chunk).await?;
         written += chunk.len() as u64;
+        position += chunk.len() as u64;
         progress_batch.add(chunk.len() as u64);
         pending_throttle += chunk.len() as u64;
+
+        let mut completed = Vec::new();
+        while position >= next_boundary && next_index < end_index {
+            completed.push(next_index);
+            next_index += 1;
+            if next_index < end_index {
+                next_boundary = shared.layout.chunk_range(next_index).1 + 1;
+            }
+        }
+        if !completed.is_empty() {
+            file.flush().await?;
+            for index in completed {
+                mark_chunk_completed(&shared, index, shared.layout.chunk_len(index)).await?;
+            }
+        }
+
         if pending_throttle >= THROTTLE_BATCH_SIZE {
             shared
                 .limiter
@@ -554,8 +602,12 @@ async fn download_chunk(
             "range response ended early: {written}/{expected_len} bytes"
         )));
     }
+    if next_index != end_index {
+        return Err(DownloadError::Config(
+            "segmented transfer did not account for every chunk in a range".to_owned(),
+        ));
+    }
 
-    mark_chunk_completed(&shared, index, written).await?;
     Ok(true)
 }
 
@@ -872,7 +924,7 @@ pub(super) mod tests {
     #[tokio::test]
     async fn segmented_download_reassembles_exact_bytes() {
         let data = Arc::new(test_data(18 * 1024 * 1024 + 123));
-        let (url, server, _) = start_range_server(Arc::clone(&data)).await;
+        let (url, server, requests) = start_range_server(Arc::clone(&data)).await;
         let temp_path = temp_file_path("complete");
 
         let (result, progress) = run_test_download(url, &temp_path, data.len() as u64, 0).await;
@@ -881,6 +933,12 @@ pub(super) mod tests {
         assert_eq!(progress.load(Ordering::Relaxed), data.len() as u64);
         assert_eq!(tokio::fs::read(&temp_path).await.unwrap(), data.as_slice());
         assert!(!has_state(&temp_path).await);
+        let layout = SegmentLayout::new(data.len() as u64);
+        assert!(requests
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(start, end)| end - start + 1 > layout.chunk_size));
 
         server.abort();
         let _ = tokio::fs::remove_file(temp_path).await;
@@ -932,6 +990,72 @@ pub(super) mod tests {
             .unwrap()
             .iter()
             .all(|(start, _)| *start >= completed_bytes));
+
+        server.abort();
+        let _ = tokio::fs::remove_file(temp_path).await;
+    }
+
+    #[test]
+    fn request_batching_balances_latency_and_parallelism() {
+        let layout = SegmentLayout {
+            total_bytes: 128 * 1024 * 1024,
+            chunk_size: 1024 * 1024,
+            chunk_count: 128,
+        };
+        assert_eq!(request_chunk_count(layout, 1), 2);
+        assert_eq!(request_chunk_count(layout, 32), 2);
+
+        let small = SegmentLayout::new(8 * 1024 * 1024);
+        assert_eq!(small.chunk_size, 256 * 1024);
+        assert_eq!(request_chunk_count(small, 4), 4);
+
+        let large_chunks = SegmentLayout {
+            total_bytes: 1024 * 1024 * 1024,
+            chunk_size: 8 * 1024 * 1024,
+            chunk_count: 128,
+        };
+        assert_eq!(request_chunk_count(large_chunks, 32), 1);
+    }
+
+    #[tokio::test]
+    async fn segmented_download_handles_fragmented_resume_state() {
+        let data = Arc::new(test_data(18 * 1024 * 1024 + 123));
+        let (url, server, _) = start_range_server(Arc::clone(&data)).await;
+        let temp_path = temp_file_path("fragmented-resume");
+        let total = data.len() as u64;
+        let layout = SegmentLayout::new(total);
+
+        {
+            let file = OpenOptions::new()
+                .create(true)
+                .write(true)
+                .truncate(false)
+                .open(&temp_path)
+                .await
+                .unwrap();
+            file.set_len(total).await.unwrap();
+            let mut file = BufWriter::new(file);
+            let mut state = SegmentState::fresh(layout, 0);
+            for index in (0..layout.chunk_count).step_by(2) {
+                let (start, end) = layout.chunk_range(index);
+                file.seek(std::io::SeekFrom::Start(start)).await.unwrap();
+                file.write_all(&data[start as usize..=end as usize])
+                    .await
+                    .unwrap();
+                state.mark_completed(index, layout.chunk_len(index));
+            }
+            file.flush().await.unwrap();
+            persist_state(&state_path_for(&temp_path), &state)
+                .await
+                .unwrap();
+        }
+
+        let (result, progress) = run_test_download(url, &temp_path, total, 0).await;
+
+        assert_eq!(result, SegmentedExit::Completed);
+        assert_eq!(progress.load(Ordering::Relaxed), total);
+        assert_eq!(tokio::fs::read(&temp_path).await.unwrap(), data.as_slice());
+        assert!(!has_state(&temp_path).await);
 
         server.abort();
         let _ = tokio::fs::remove_file(temp_path).await;
