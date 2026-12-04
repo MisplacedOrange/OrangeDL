@@ -490,7 +490,6 @@ async fn download_chunk(
         }
     }
 
-    let mut file = BufWriter::with_capacity(WRITE_BUFFER_SIZE, file);
     file.seek(std::io::SeekFrom::Start(start)).await?;
 
     let mut stream = response.bytes_stream();
@@ -996,5 +995,54 @@ pub(super) mod tests {
 
         server.abort();
         let _ = tokio::fs::remove_file(temp_path).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+    #[ignore = "manual empirical benchmark; run with --ignored --nocapture"]
+    async fn benchmark_segmented_local_throughput() {
+        for (label, request_latency) in [
+            ("local", Duration::ZERO),
+            ("25ms-latency", Duration::from_millis(25)),
+        ] {
+            for (workers, permits) in [(1, 1), (4, 4), (8, 8), (16, 16), (32, 32)] {
+                let data = Arc::new(test_data(128 * 1024 * 1024));
+                let (url, server, _) = start_range_server_with_timing(
+                    Arc::clone(&data),
+                    Duration::ZERO,
+                    request_latency,
+                )
+                .await;
+                let temp_path = temp_file_path("bench-throughput");
+                let client = Client::new();
+                let progress = Arc::new(AtomicU64::new(0));
+                let control = test_control();
+                let started = Instant::now();
+                let result = download_segmented(
+                    &client,
+                    &url,
+                    &temp_path,
+                    data.len() as u64,
+                    0,
+                    None,
+                    None,
+                    &control,
+                    progress,
+                    Arc::new(AtomicU64::new(0)),
+                    Arc::new(Semaphore::new(permits)),
+                    workers,
+                )
+                .await
+                .unwrap();
+                let elapsed = started.elapsed();
+                assert_eq!(result, SegmentedExit::Completed);
+                println!(
+                    "{label} workers={workers}/permits={permits}: {:.3}s, {:.1} MiB/s",
+                    elapsed.as_secs_f64(),
+                    data.len() as f64 / 1024.0 / 1024.0 / elapsed.as_secs_f64()
+                );
+                server.abort();
+                let _ = tokio::fs::remove_file(temp_path).await;
+            }
+        }
     }
 }

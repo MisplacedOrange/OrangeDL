@@ -41,7 +41,7 @@ function createdAtSortMillis(download: Download): number {
 
 function sortDownloads(downloads: Download[]) {
   const createdAtMillis = new Map(
-    downloads.map((download) => [download.id, Date.parse(download.createdAt)]),
+    downloads.map((download) => [download.id, createdAtSortMillis(download)]),
   );
   return [...downloads].sort((a, b) => {
     const activeA = a.status === "downloading" || a.status === "queued";
@@ -127,16 +127,18 @@ export function useDownloads(pushToast: PushToast) {
 
       for (const download of incoming) {
         const index = indexById.get(download.id);
-        next ??= [...current];
 
         if (index === undefined) {
+          next ??= [...current];
           indexById.set(download.id, next.length);
           next.push(download);
           needsSort = true;
           continue;
         }
 
-        const previous = next[index];
+        const previous = (next ?? current)[index];
+        if (sameDownload(previous, download)) continue;
+        next ??= [...current];
         next[index] = download;
         needsSort ||=
           previous.status !== download.status || previous.createdAt !== download.createdAt;
@@ -347,17 +349,6 @@ export function useDownloads(pushToast: PushToast) {
       const addedDownloads = results.flatMap((result) => (result.download ? [result.download] : []));
       const added = addedDownloads.length;
       const failed = results.length - added;
-      if (addedDownloads.length > 0) {
-        setDownloads((current) => {
-          const currentIds = new Set(current.map((download) => download.id));
-          const replacements = new Map(addedDownloads.map((download) => [download.id, download]));
-          const merged = current.map((download) => replacements.get(download.id) ?? download);
-          for (const download of addedDownloads) {
-            if (!currentIds.has(download.id)) merged.push(download);
-          }
-          return sortDownloads(merged);
-        });
-      }
       upsertDownloads(addedDownloads);
       if (added > 0) {
         pushToast({

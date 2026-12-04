@@ -153,14 +153,6 @@ function storedPinnedIds(): Set<string> {
   }
 }
 
-function sourceName(url: string): string {
-  try {
-    return new URL(url).hostname.replace(/^www\./, "").toLowerCase() || "Unknown source";
-  } catch {
-    return "Unknown source";
-  }
-}
-
 function fileTypeName(fileName: string): string {
   const extension = fileName.split(".").pop()?.toLowerCase() ?? "";
   if (["mp4", "mkv", "avi", "mov", "webm", "m4v"].includes(extension)) return "Videos";
@@ -341,7 +333,6 @@ export function DownloadsPage({
   const [menuOpen, setMenuOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [online, setOnline] = useState(() => navigator.onLine);
-  const autoPausedRef = useRef<string[]>([]);
   const searchRef = useRef<HTMLInputElement>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -408,7 +399,7 @@ export function DownloadsPage({
       filterCounts: { all: downloads.length, active, completed, failed },
     };
   }, [downloads]);
-  const { aggregateProgress, sourceOptions, filterCounts } = queueMetrics;
+  const { sourceOptions, filterCounts } = queueMetrics;
   const activeSource =
     source === "all" || sourceOptions.some((option) => option.name === source)
       ? source
@@ -434,10 +425,8 @@ export function DownloadsPage({
   const visibleDownloads = useMemo(() => {
     const needle = deferredSearch.trim().toLowerCase();
     const matches = downloads.filter((download) => {
-      const searchText = needle ? downloadSearchText(download) : null;
-      const matchesSearch =
-        !needle ||
-        downloadSearchText(download).includes(needle);
+      const searchText = needle ? downloadSearchText(download) : "";
+      const matchesSearch = !needle || searchText.includes(needle);
       const matchesFilter =
         filter === "all" ||
         (filter === "active" && ACTIVE_STATUSES.has(download.status)) ||
@@ -1173,7 +1162,7 @@ export function DownloadsPage({
         defaultDirectory={settings.defaultDownloadDirectory}
         defaultSpeedLimitBps={settings.defaultSpeedLimitBps}
         existingUrls={existingDownloadUrls}
-        onClose={() => setModalOpen(false)}
+        onClose={closeAddModal}
         onSubmit={onStartDownloads}
         onVideoUrl={openVideoModal}
       />
@@ -1182,7 +1171,7 @@ export function DownloadsPage({
         url={videoModalUrl}
         defaultDirectory={settings.defaultDownloadDirectory}
         defaultQuality={settings.defaultVideoQuality}
-        onClose={() => setVideoModalOpen(false)}
+        onClose={closeVideoModal}
         onSubmit={onStartVideoDownload}
       />
     </div>
