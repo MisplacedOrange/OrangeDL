@@ -368,7 +368,7 @@ export const SettingsPage = memo(function SettingsPage({ settings, onSave, onCle
               inputMode="numeric"
               placeholder="32"
             />
-            <small>1–64 connections; higher values help high-latency servers but use more network and memory.</small>
+            <small>1–64 connections, shared per server across active downloads; higher values help high-latency servers but use more network and memory.</small>
           </label>
 
           <label className="settings-field">

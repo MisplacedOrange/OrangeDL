@@ -141,6 +141,7 @@ fn run() -> Result<()> {
         .redirect(download_redirect_policy())
         .connect_timeout(Duration::from_secs(20))
         .timeout(Duration::from_secs(60 * 30))
+        .http2_adaptive_window(true)
         .build()
         .context("failed to create HTTP client")?;
 

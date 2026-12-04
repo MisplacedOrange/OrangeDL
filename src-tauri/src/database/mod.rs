@@ -169,6 +169,20 @@ pub async fn migrate(pool: &SqlitePool) -> Result<()> {
             .await?;
     }
 
+    if applied_version < 5 {
+        // v5: queue order uses queued_at when present so prioritization is durable.
+        sqlx::query(
+            "CREATE INDEX IF NOT EXISTS idx_downloads_queue_order ON downloads(status, COALESCE(queued_at, created_at) ASC)",
+        )
+        .execute(&mut *transaction)
+        .await?;
+
+        sqlx::query("INSERT INTO schema_migrations (version, applied_at) VALUES (5, ?)")
+            .bind(now())
+            .execute(&mut *transaction)
+            .await?;
+    }
+
     transaction.commit().await?;
     Ok(())
 }
@@ -320,7 +334,7 @@ pub async fn get_next_queued(pool: &SqlitePool, limit: u32) -> Result<Vec<Downlo
         FROM downloads
         WHERE status = 'queued'
           AND (next_retry_at IS NULL OR next_retry_at <= ?)
-        ORDER BY created_at ASC
+        ORDER BY COALESCE(queued_at, created_at) ASC
         LIMIT ?
         "#,
     )
@@ -345,12 +359,20 @@ pub async fn get_executor_summary(pool: &SqlitePool) -> Result<ExecutorSummary> 
             COALESCE(SUM(status = 'completed'), 0) AS completed,
             COALESCE(SUM(status = 'failed'), 0) AS failed,
             COALESCE(SUM(status = 'cancelled'), 0) AS cancelled,
-            COALESCE(SUM(CASE WHEN status = 'downloading' THEN speed_bps ELSE 0 END), 0.0) AS total_speed_bps
+            COALESCE(SUM(CASE WHEN status = 'downloading' THEN speed_bps ELSE 0 END), 0.0) AS total_speed_bps,
+            (SELECT value FROM settings WHERE key = ?) AS max_concurrent_value
         FROM downloads
         "#,
     )
+    .bind(KEY_MAX_CONCURRENT_DOWNLOADS)
     .fetch_one(pool)
     .await?;
+
+    let max_concurrent = row
+        .try_get::<Option<String>, _>("max_concurrent_value")?
+        .and_then(|value| value.parse::<u32>().ok())
+        .filter(|value| *value > 0)
+        .unwrap_or(3);
 
     Ok(ExecutorSummary {
         active: row.try_get("active")?,
@@ -359,8 +381,8 @@ pub async fn get_executor_summary(pool: &SqlitePool) -> Result<ExecutorSummary> 
         completed: row.try_get("completed")?,
         failed: row.try_get("failed")?,
         cancelled: row.try_get("cancelled")?,
-        max_concurrent: get_max_concurrent_downloads(pool).await?,
-        total_speed_bps: row.try_get("total_speed_bps")?,
+        max_concurrent,
+        total_speed_bps: row.try_get::<f64, _>("total_speed_bps")?.max(0.0),
     })
 }
 
@@ -962,7 +984,7 @@ pub async fn schedule_download_retry(
     message: &str,
 ) -> Result<Option<Download>> {
     sqlx::query(
-        "UPDATE downloads SET retry_count = COALESCE(retry_count, 0) + 1, next_retry_at = ?, status = 'downloading', error = ?, updated_at = ? WHERE id = ? RETURNING *",
+        "UPDATE downloads SET retry_count = COALESCE(retry_count, 0) + 1, next_retry_at = ?, status = 'queued', error = ?, updated_at = ? WHERE id = ? RETURNING *",
     )
     .bind(retry_at)
     .bind(message)
@@ -1011,7 +1033,7 @@ pub async fn get_next_queued_id_urls(
     limit: u32,
 ) -> Result<Vec<(String, String)>> {
     sqlx::query_as(
-        "SELECT id, url FROM downloads WHERE status = 'queued' AND (next_retry_at IS NULL OR next_retry_at <= ?) ORDER BY created_at ASC LIMIT ?",
+        "SELECT id, url FROM downloads WHERE status = 'queued' AND (next_retry_at IS NULL OR next_retry_at <= ?) ORDER BY COALESCE(queued_at, created_at) ASC LIMIT ?",
     )
     .bind(now())
     .bind(limit)
@@ -1043,16 +1065,6 @@ pub async fn get_completion_preferences(pool: &SqlitePool) -> Result<(bool, bool
     }
 
     Ok((notifications_enabled, auto_open_folder))
-}
-
-pub async fn get_max_concurrent_downloads(pool: &SqlitePool) -> Result<u32> {
-    let value = get_setting(pool, KEY_MAX_CONCURRENT_DOWNLOADS)
-        .await?
-        .and_then(|v| v.parse::<u32>().ok())
-        .filter(|v| *v > 0)
-        .unwrap_or(3);
-
-    Ok(value)
 }
 
 pub async fn get_segment_connections(pool: &SqlitePool) -> Result<u32> {
@@ -1090,14 +1102,6 @@ pub async fn download_schedule_window(pool: &SqlitePool) -> Result<Option<(u32, 
         .and_then(|value| value.parse::<u32>().ok())
         .filter(|value| *value < 1440);
     Ok(start.zip(end))
-}
-
-pub async fn count_downloading(pool: &SqlitePool) -> Result<u32> {
-    let count =
-        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM downloads WHERE status = 'downloading'")
-            .fetch_one(pool)
-            .await?;
-    Ok(count.max(0) as u32)
 }
 
 pub async fn get_global_speed_limit(pool: &SqlitePool) -> Result<Option<u64>> {
@@ -1706,6 +1710,69 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn prioritize_download_moves_item_to_front_of_executor_queue() {
+        let pool = in_memory_pool().await;
+
+        for id in ["first", "second", "third"] {
+            let dl = crate::models::Download::new(
+                id.to_string(),
+                format!("https://example.com/{id}.zip"),
+                format!("{id}.zip"),
+                format!("/tmp/{id}.zip"),
+                format!("/tmp/{id}.zip.part"),
+                None,
+            );
+            insert_download(&pool, &dl).await.expect("insert");
+        }
+
+        prioritize_download(&pool, "third")
+            .await
+            .expect("prioritize")
+            .expect("download exists");
+        let queued = get_next_queued_id_urls(&pool, 10)
+            .await
+            .expect("get_next_queued_ids");
+
+        assert_eq!(queued.first().map(|(id, _)| id.as_str()), Some("third"));
+    }
+
+    #[tokio::test]
+    async fn scheduled_retry_is_queued_but_hidden_until_due() {
+        let pool = in_memory_pool().await;
+        let dl = crate::models::Download::new(
+            "retry".to_string(),
+            "https://example.com/retry.zip".to_string(),
+            "retry.zip".to_string(),
+            "/tmp/retry.zip".to_string(),
+            "/tmp/retry.zip.part".to_string(),
+            None,
+        );
+        insert_download(&pool, &dl).await.expect("insert");
+
+        let retry = schedule_download_retry(&pool, "retry", "2999-01-01T00:00:00Z", "retry later")
+            .await
+            .expect("schedule")
+            .expect("download exists");
+        assert_eq!(retry.status, crate::models::DownloadStatus::Queued);
+        assert!(get_next_queued_id_urls(&pool, 10)
+            .await
+            .expect("queued scan")
+            .is_empty());
+
+        schedule_download_retry(&pool, "retry", "2000-01-01T00:00:00Z", "retry due")
+            .await
+            .expect("schedule");
+        assert_eq!(
+            get_next_queued_id_urls(&pool, 10)
+                .await
+                .expect("queued scan")
+                .first()
+                .map(|(id, _)| id.as_str()),
+            Some("retry")
+        );
+    }
+
+    #[tokio::test]
     async fn bulk_pause_returns_affected_ids() {
         let pool = in_memory_pool().await;
 
@@ -1744,8 +1811,8 @@ mod tests {
         set_setting(&pool, KEY_MAX_CONCURRENT_DOWNLOADS, "5")
             .await
             .expect("set");
-        let val = get_max_concurrent_downloads(&pool).await.expect("get");
-        assert_eq!(val, 5);
+        let summary = get_executor_summary(&pool).await.expect("summary");
+        assert_eq!(summary.max_concurrent, 5);
     }
 
     #[tokio::test]

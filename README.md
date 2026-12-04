@@ -31,6 +31,7 @@
 - Show progress, speed, status, and ETA when the app has enough transfer information
 - Search, filter, and review download history
 - Apply optional per-download speed limits
+- Optionally restrict active downloads to a daily schedule window
 - Drag and drop URLs into the downloads page
 - Keep active transfers running when the main window is hidden to the tray
 - Keyboard shortcuts for common actions (pause, resume, cancel)
@@ -40,7 +41,7 @@
 OrangeDL is still an early Windows-first project. Before treating a public release as broadly ready, the project still needs stronger downloader integration coverage, release workflow hardening, and installer trust decisions.
 
 - HTTP and HTTPS are the supported download protocols; video platform downloads require yt-dlp
-- Browser extension integration, torrents, credential/cookie-authenticated downloads, cloud sync, and scheduling are not supported
+- Browser extension integration, torrents, credential/cookie-authenticated downloads, and cloud sync are not supported
 - Resume behavior depends on the remote server's HTTP `Range` support and may fall back to restarting or failing the transfer
 - Global speed limiting is still being hardened; use per-download limits when exact caps matter
 - Windows installers should be treated as unsigned unless a release explicitly says otherwise
