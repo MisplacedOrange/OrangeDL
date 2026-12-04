@@ -1501,7 +1501,7 @@ impl DownloadManager {
         if status == StatusCode::RANGE_NOT_SATISFIABLE && downloaded_bytes > 0 {
             if let Some(total) = download.total_bytes {
                 if downloaded_bytes >= total {
-                    if !finalize_file(pool, id, &temp_path, &destination, total, progress_tx)
+                    if !finalize_file(pool, id, &temp_path, &destination, total, progress_tx, None)
                         .await?
                     {
                         return Ok(DownloadExit::FailedPermanent);
@@ -1818,7 +1818,7 @@ impl DownloadManager {
                 tokio::fs::create_dir_all(parent).await?;
             }
 
-            if !finalize_file(pool, id, &temp_path, &destination, total, progress_tx).await? {
+            if !finalize_file(pool, id, &temp_path, &destination, total, progress_tx, None).await? {
                 return Ok(DownloadExit::FailedPermanent);
             }
             return Ok(DownloadExit::Completed);
@@ -1839,6 +1839,11 @@ impl DownloadManager {
                 .await?
         };
         let mut file = BufWriter::with_capacity(transfer::WRITE_BUFFER_SIZE, file);
+        let mut checksum_hasher = if download.checksum_sha256.is_some() && !append {
+            Some(Sha256::new())
+        } else {
+            None
+        };
 
         let mut stream = response.bytes_stream();
         let mut last_emit = Instant::now();
@@ -1887,6 +1892,9 @@ impl DownloadManager {
 
             let chunk = chunk?;
             file.write_all(&chunk).await?;
+            if let Some(hasher) = &mut checksum_hasher {
+                hasher.update(&chunk);
+            }
             downloaded_bytes = downloaded_bytes.saturating_add(chunk.len() as u64);
 
             if last_limit_refresh.elapsed() >= Duration::from_secs(1) {
@@ -1955,6 +1963,7 @@ impl DownloadManager {
         }
 
         file.flush().await?;
+        let streamed_sha256 = checksum_hasher.map(|hasher| hex::encode(hasher.finalize()));
         publish_progress(pool, id, downloaded_bytes, total_bytes, 0.0, progress_tx).await?;
 
         if let Some(total) = total_bytes {
@@ -1970,7 +1979,17 @@ impl DownloadManager {
         }
 
         let final_size = total_bytes.unwrap_or(downloaded_bytes);
-        if !finalize_file(pool, id, &temp_path, &destination, final_size, progress_tx).await? {
+        if !finalize_file(
+            pool,
+            id,
+            &temp_path,
+            &destination,
+            final_size,
+            progress_tx,
+            streamed_sha256,
+        )
+        .await?
+        {
             return Ok(DownloadExit::FailedPermanent);
         }
         Ok(DownloadExit::Completed)
@@ -2141,14 +2160,20 @@ async fn finalize_file(
     destination: &Path,
     final_size: u64,
     progress_tx: &ProgressSender,
+    streamed_sha256: Option<String>,
 ) -> Result<bool> {
     let temp_exists = tokio::fs::try_exists(temp_path).await?;
     if let Some(expected) = database::get_download(pool, id)
         .await?
         .and_then(|download| download.checksum_sha256)
     {
-        let verification_path = if temp_exists { temp_path } else { destination };
-        let actual = compute_sha256(verification_path).await?;
+        let actual = match streamed_sha256 {
+            Some(hash) => hash,
+            None => {
+                let verification_path = if temp_exists { temp_path } else { destination };
+                compute_sha256(verification_path).await?
+            }
+        };
         if !actual.eq_ignore_ascii_case(&expected) {
             return Err(DownloadError::Config(format!(
                 "checksum mismatch: expected {expected}, got {actual}"
@@ -3004,6 +3029,63 @@ mod tests {
         assert_eq!(stored.status, DownloadStatus::Completed);
         assert_eq!(stored.downloaded_bytes, data.len() as u64);
 
+        server.abort();
+        let _ = tokio::fs::remove_dir_all(directory).await;
+    }
+
+    #[tokio::test]
+    async fn contiguous_download_verifies_streamed_checksum() {
+        let data = Arc::new(transfer::tests::test_data(512 * 1024 + 123));
+        let (url, server, _) = transfer::tests::start_range_server(Arc::clone(&data)).await;
+        let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+        database::migrate(&pool).await.unwrap();
+
+        let directory =
+            std::env::temp_dir().join(format!("orangedl-checksum-test-{}", Uuid::new_v4()));
+        tokio::fs::create_dir_all(&directory).await.unwrap();
+        let destination = directory.join("file.bin");
+        let temp_path = part_path_for(&destination);
+        let id = Uuid::new_v4().to_string();
+        let mut download = Download::new(
+            id.clone(),
+            url.to_string(),
+            "file.bin".to_owned(),
+            destination.to_string_lossy().to_string(),
+            temp_path.to_string_lossy().to_string(),
+            None,
+        );
+        let mut hasher = Sha256::new();
+        hasher.update(data.as_slice());
+        download.checksum_sha256 = Some(hex::encode(hasher.finalize()));
+        database::insert_download(&pool, &download).await.unwrap();
+        database::set_status(&pool, &id, DownloadStatus::Downloading, None)
+            .await
+            .unwrap();
+
+        let (progress_tx, _progress_rx) = mpsc::channel(PROGRESS_EVENT_CAPACITY);
+        let control = DownloadControl {
+            token: CancellationToken::new(),
+            intent: Arc::new(AtomicU8::new(INTENT_NONE)),
+        };
+        let result = DownloadManager::download_once_inner(
+            &id,
+            &Client::new(),
+            &pool,
+            &control,
+            &progress_tx,
+            false,
+            &Arc::new(RwLock::new(HashMap::new())),
+            &AtomicU64::new(GLOBAL_LIMIT_UNLOADED),
+            &Arc::new(RwLock::new(HashMap::new())),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(result, DownloadExit::Completed);
+        assert_eq!(
+            tokio::fs::read(&destination).await.unwrap(),
+            data.as_slice()
+        );
         server.abort();
         let _ = tokio::fs::remove_dir_all(directory).await;
     }
