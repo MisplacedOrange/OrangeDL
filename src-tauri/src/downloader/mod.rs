@@ -2804,6 +2804,7 @@ fn build_http_client(proxy_url: Option<&str>) -> Result<Client> {
         .timeout(Duration::from_secs(60 * 60 * 24))
         .pool_max_idle_per_host(MAX_IDLE_CONNECTIONS_PER_HOST)
         .tcp_nodelay(true)
+        .http2_adaptive_window(true)
         .user_agent(concat!("OrangeDL/", env!("CARGO_PKG_VERSION")));
     if let Some(proxy_url) = proxy_url {
         builder = builder.proxy(
