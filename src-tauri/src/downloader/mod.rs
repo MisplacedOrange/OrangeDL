@@ -38,7 +38,6 @@ use uuid::Uuid;
 pub type Result<T> = std::result::Result<T, DownloadError>;
 
 const PROGRESS_EVENT_CAPACITY: usize = 256;
-const MAX_HOST_SEGMENT_CONNECTIONS: usize = 16;
 
 enum DownloadEvent {
     Full(Box<Download>),
@@ -372,6 +371,7 @@ impl DownloadManager {
     fn host_connection_limiter(
         host_limiters: &Arc<RwLock<HashMap<String, Arc<Semaphore>>>>,
         url: &Url,
+        connection_limit: usize,
     ) -> Arc<Semaphore> {
         let key = format!(
             "{}://{}:{}",
@@ -386,7 +386,7 @@ impl DownloadManager {
             host_limiters
                 .write()
                 .entry(key)
-                .or_insert_with(|| Arc::new(Semaphore::new(MAX_HOST_SEGMENT_CONNECTIONS))),
+                .or_insert_with(|| Arc::new(Semaphore::new(connection_limit.clamp(1, 64)))),
         )
     }
 
@@ -483,6 +483,9 @@ impl DownloadManager {
             ));
         }
 
+        let previous_segment_connections = database::get_segment_connections(&self.pool)
+            .await
+            .unwrap_or(32);
         let proxy_url = validate_proxy_url(settings.proxy_url.as_deref())?;
         let client = build_http_client(proxy_url.as_deref())?;
         let mut normalized = settings;
@@ -499,6 +502,9 @@ impl DownloadManager {
             .store(normalized.close_to_tray, Ordering::Relaxed);
         self.max_concurrent_downloads
             .store(normalized.max_concurrent_downloads, Ordering::Relaxed);
+        if normalized.segment_connections != previous_segment_connections {
+            self.host_limiters.write().clear();
+        }
         self.notify.notify_one();
         database::get_app_settings(&self.pool, &self.app).await
     }
@@ -1658,6 +1664,8 @@ impl DownloadManager {
             } else {
                 downloaded_bytes
             };
+            let segment_connections =
+                database::get_segment_connections(pool).await.unwrap_or(32) as usize;
             let transfer_progress = Arc::new(AtomicU64::new(0));
             let shared_limit_bps = Arc::new(AtomicU64::new(
                 effective_speed_limit(pool, download.speed_limit_bps, global_speed_limit_bps)
@@ -1675,8 +1683,8 @@ impl DownloadManager {
                 control,
                 Arc::clone(&transfer_progress),
                 Arc::clone(&shared_limit_bps),
-                Self::host_connection_limiter(host_limiters, &final_url),
-                database::get_segment_connections(pool).await.unwrap_or(32) as usize,
+                Self::host_connection_limiter(host_limiters, &final_url, segment_connections),
+                segment_connections,
             );
             tokio::pin!(transfer);
 
@@ -3349,6 +3357,31 @@ mod tests {
         let started_with_https = true;
         let would_downgrade = started_with_https && http_scheme != https_scheme;
         assert!(would_downgrade, "should detect HTTPS→HTTP downgrade");
+    }
+
+    #[test]
+    fn host_limiter_uses_configured_limit_and_shares_by_origin() {
+        let limiters = Arc::new(RwLock::new(HashMap::new()));
+        let first = DownloadManager::host_connection_limiter(
+            &limiters,
+            &Url::parse("https://example.com/file.zip").unwrap(),
+            24,
+        );
+        let second = DownloadManager::host_connection_limiter(
+            &limiters,
+            &Url::parse("https://example.com/other.zip").unwrap(),
+            24,
+        );
+        let other_origin = DownloadManager::host_connection_limiter(
+            &limiters,
+            &Url::parse("https://other.example/file.zip").unwrap(),
+            24,
+        );
+
+        assert!(Arc::ptr_eq(&first, &second));
+        assert!(!Arc::ptr_eq(&first, &other_origin));
+        assert_eq!(first.available_permits(), 24);
+        assert_eq!(other_origin.available_permits(), 24);
     }
 
     // --- SSRF blocking (validate_download_url / is_blocked_ip) ---
