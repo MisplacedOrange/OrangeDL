@@ -1090,14 +1090,6 @@ pub async fn download_schedule_window(pool: &SqlitePool) -> Result<Option<(u32, 
     Ok(start.zip(end))
 }
 
-pub async fn count_downloading(pool: &SqlitePool) -> Result<u32> {
-    let count =
-        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM downloads WHERE status = 'downloading'")
-            .fetch_one(pool)
-            .await?;
-    Ok(count.max(0) as u32)
-}
-
 pub async fn get_global_speed_limit(pool: &SqlitePool) -> Result<Option<u64>> {
     Ok(get_setting(pool, KEY_GLOBAL_SPEED_LIMIT_BPS)
         .await?
