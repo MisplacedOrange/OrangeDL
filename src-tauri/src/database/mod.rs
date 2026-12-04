@@ -169,6 +169,20 @@ pub async fn migrate(pool: &SqlitePool) -> Result<()> {
             .await?;
     }
 
+    if applied_version < 5 {
+        // v5: queue order uses queued_at when present so prioritization is durable.
+        sqlx::query(
+            "CREATE INDEX IF NOT EXISTS idx_downloads_queue_order ON downloads(status, COALESCE(queued_at, created_at) ASC)",
+        )
+        .execute(&mut *transaction)
+        .await?;
+
+        sqlx::query("INSERT INTO schema_migrations (version, applied_at) VALUES (5, ?)")
+            .bind(now())
+            .execute(&mut *transaction)
+            .await?;
+    }
+
     transaction.commit().await?;
     Ok(())
 }
@@ -320,7 +334,7 @@ pub async fn get_next_queued(pool: &SqlitePool, limit: u32) -> Result<Vec<Downlo
         FROM downloads
         WHERE status = 'queued'
           AND (next_retry_at IS NULL OR next_retry_at <= ?)
-        ORDER BY created_at ASC
+        ORDER BY COALESCE(queued_at, created_at) ASC
         LIMIT ?
         "#,
     )
@@ -1019,7 +1033,7 @@ pub async fn get_next_queued_id_urls(
     limit: u32,
 ) -> Result<Vec<(String, String)>> {
     sqlx::query_as(
-        "SELECT id, url FROM downloads WHERE status = 'queued' AND (next_retry_at IS NULL OR next_retry_at <= ?) ORDER BY created_at ASC LIMIT ?",
+        "SELECT id, url FROM downloads WHERE status = 'queued' AND (next_retry_at IS NULL OR next_retry_at <= ?) ORDER BY COALESCE(queued_at, created_at) ASC LIMIT ?",
     )
     .bind(now())
     .bind(limit)
@@ -1693,6 +1707,33 @@ mod tests {
             queued.into_iter().map(|(id, _)| id).collect::<Vec<_>>(),
             ["first", "second", "third"]
         );
+    }
+
+    #[tokio::test]
+    async fn prioritize_download_moves_item_to_front_of_executor_queue() {
+        let pool = in_memory_pool().await;
+
+        for id in ["first", "second", "third"] {
+            let dl = crate::models::Download::new(
+                id.to_string(),
+                format!("https://example.com/{id}.zip"),
+                format!("{id}.zip"),
+                format!("/tmp/{id}.zip"),
+                format!("/tmp/{id}.zip.part"),
+                None,
+            );
+            insert_download(&pool, &dl).await.expect("insert");
+        }
+
+        prioritize_download(&pool, "third")
+            .await
+            .expect("prioritize")
+            .expect("download exists");
+        let queued = get_next_queued_id_urls(&pool, 10)
+            .await
+            .expect("get_next_queued_ids");
+
+        assert_eq!(queued.first().map(|(id, _)| id.as_str()), Some("third"));
     }
 
     #[tokio::test]
