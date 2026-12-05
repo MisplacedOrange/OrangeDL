@@ -305,9 +305,14 @@ pub(super) async fn download_segmented(
 ) -> Result<SegmentedExit> {
     let layout = SegmentLayout::new(total_bytes);
     let state_path = state_path_for(temp_path);
+    let part_len = tokio::fs::metadata(temp_path)
+        .await
+        .ok()
+        .map(|metadata| metadata.len());
     let (state, state_is_current) = match tokio::fs::read(&state_path).await {
         Ok(bytes) => match SegmentState::deserialize(&bytes, total_bytes) {
-            Some(state) => (state, true),
+            Some(state) if part_len == Some(total_bytes) => (state, true),
+            Some(_) => (SegmentState::fresh(layout, 0), false),
             None => (SegmentState::fresh(layout, contiguous_prefix_bytes), false),
         },
         Err(_) => (SegmentState::fresh(layout, contiguous_prefix_bytes), false),
@@ -781,6 +786,176 @@ pub(super) mod tests {
         Arc<std::sync::Mutex<Vec<(u64, u64)>>>,
     ) {
         start_range_server_custom(data, write_delay, request_latency, true).await
+    }
+
+    #[derive(Clone)]
+    pub(crate) struct FixtureControl {
+        state: Arc<std::sync::Mutex<FixtureState>>,
+    }
+
+    impl FixtureControl {
+        pub(crate) fn replace_data(&self, data: Vec<u8>) {
+            let mut state = self.state.lock().unwrap();
+            state.version += 1;
+            state.data = Arc::new(data);
+        }
+    }
+
+    struct FixtureState {
+        data: Arc<Vec<u8>>,
+        version: u64,
+        honor_ranges: bool,
+        write_delay: Duration,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub(crate) struct FixtureRequest {
+        pub(crate) range: Option<String>,
+        pub(crate) if_range: Option<String>,
+    }
+
+    pub(crate) async fn start_transfer_fixture(
+        data: Vec<u8>,
+        honor_ranges: bool,
+        write_delay: Duration,
+    ) -> (
+        Url,
+        tokio::task::JoinHandle<()>,
+        FixtureControl,
+        Arc<std::sync::Mutex<Vec<FixtureRequest>>>,
+    ) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let state = Arc::new(std::sync::Mutex::new(FixtureState {
+            data: Arc::new(data),
+            version: 1,
+            honor_ranges,
+            write_delay,
+        }));
+        let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let server_state = Arc::clone(&state);
+        let server_requests = Arc::clone(&requests);
+
+        let handle = tokio::spawn(async move {
+            loop {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let state = Arc::clone(&server_state);
+                let requests = Arc::clone(&server_requests);
+                tokio::spawn(async move {
+                    let mut request_bytes = Vec::new();
+                    let mut buffer = [0_u8; 4096];
+                    loop {
+                        let read = socket.read(&mut buffer).await.unwrap();
+                        if read == 0 {
+                            return;
+                        }
+                        request_bytes.extend_from_slice(&buffer[..read]);
+                        if request_bytes.windows(4).any(|window| window == b"\r\n\r\n") {
+                            break;
+                        }
+                    }
+
+                    let request = String::from_utf8_lossy(&request_bytes);
+                    let header = |name: &str| {
+                        request
+                            .lines()
+                            .find(|line| line.to_ascii_lowercase().starts_with(name))
+                            .and_then(|line| line.split_once(':'))
+                            .map(|(_, value)| value.trim().to_owned())
+                    };
+                    let range_header = header("range:");
+                    let if_range_header = header("if-range:");
+                    requests.lock().unwrap().push(FixtureRequest {
+                        range: range_header.clone(),
+                        if_range: if_range_header,
+                    });
+
+                    let (data, version, honor_ranges, write_delay) = {
+                        let state = state.lock().unwrap();
+                        (
+                            Arc::clone(&state.data),
+                            state.version,
+                            state.honor_ranges,
+                            state.write_delay,
+                        )
+                    };
+                    let len = data.len() as u64;
+                    let parsed_range = range_header
+                        .as_deref()
+                        .and_then(|value| value.strip_prefix("bytes="))
+                        .and_then(|value| value.split_once('-'))
+                        .and_then(|(start, end)| {
+                            let start = start.parse::<u64>().ok()?;
+                            let end = if end.is_empty() {
+                                len.saturating_sub(1)
+                            } else {
+                                end.parse::<u64>().ok()?.min(len.saturating_sub(1))
+                            };
+                            Some((start, end))
+                        });
+
+                    let (status, body_start, body_end, content_range) = if honor_ranges {
+                        if let Some((start, end)) = parsed_range {
+                            if start >= len || start > end {
+                                (
+                                    "416 Range Not Satisfiable",
+                                    0,
+                                    0,
+                                    format!("content-range: bytes */{len}\r\n"),
+                                )
+                            } else {
+                                (
+                                    "206 Partial Content",
+                                    start,
+                                    end,
+                                    format!("content-range: bytes {start}-{end}/{len}\r\n"),
+                                )
+                            }
+                        } else {
+                            ("200 OK", 0, len.saturating_sub(1), String::new())
+                        }
+                    } else {
+                        ("200 OK", 0, len.saturating_sub(1), String::new())
+                    };
+
+                    let body_len = if status == "416 Range Not Satisfiable" {
+                        0
+                    } else {
+                        body_end - body_start + 1
+                    };
+                    let accept_ranges = if honor_ranges {
+                        "accept-ranges: bytes\r\n"
+                    } else {
+                        "accept-ranges: none\r\n"
+                    };
+                    let headers = format!(
+                        "HTTP/1.1 {status}\r\ncontent-length: {body_len}\r\netag: \"fixture-v{version}\"\r\nlast-modified: Wed, 01 Jan 2025 00:00:00 GMT\r\n{accept_ranges}{content_range}connection: close\r\n\r\n"
+                    );
+                    if socket.write_all(headers.as_bytes()).await.is_err() {
+                        return;
+                    }
+                    if status == "416 Range Not Satisfiable" {
+                        return;
+                    }
+                    let body = &data[body_start as usize..=body_end as usize];
+                    for chunk in body.chunks(64 * 1024) {
+                        if socket.write_all(chunk).await.is_err() {
+                            return;
+                        }
+                        if write_delay > Duration::ZERO {
+                            tokio::time::sleep(write_delay).await;
+                        }
+                    }
+                });
+            }
+        });
+
+        (
+            Url::parse(&format!("http://{addr}/fixture.bin")).unwrap(),
+            handle,
+            FixtureControl { state },
+            requests,
+        )
     }
 
     async fn start_range_server_custom(

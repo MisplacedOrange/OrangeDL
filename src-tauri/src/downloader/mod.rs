@@ -1447,6 +1447,27 @@ impl DownloadManager {
             file_len(&temp_path).await.unwrap_or(0)
         };
 
+        if !segmented_state_exists {
+            if let Some(total) = download.total_bytes {
+                let partial_is_oversized = downloaded_bytes > total;
+                let full_length_without_completion_proof =
+                    downloaded_bytes == total && download.downloaded_bytes < total;
+                if partial_is_oversized || full_length_without_completion_proof {
+                    // Segmented downloads preallocate the full length, so file length
+                    // alone cannot prove that a stateless .part is a complete contiguous
+                    // download. When persisted progress contradicts that proof, restart
+                    // rather than finalizing sparse zero-filled bytes.
+                    OpenOptions::new()
+                        .create(true)
+                        .write(true)
+                        .truncate(true)
+                        .open(&temp_path)
+                        .await?;
+                    downloaded_bytes = 0;
+                }
+            }
+        }
+
         if control.token.is_cancelled() {
             return Ok(DownloadExit::Interrupted);
         }
@@ -2894,6 +2915,85 @@ fn download_redirect_policy() -> reqwest::redirect::Policy {
 mod tests {
     use super::*;
 
+    fn test_download_control() -> DownloadControl {
+        DownloadControl {
+            token: CancellationToken::new(),
+            intent: Arc::new(AtomicU8::new(INTENT_NONE)),
+        }
+    }
+
+    async fn test_pool() -> SqlitePool {
+        let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+        database::migrate(&pool).await.unwrap();
+        pool
+    }
+
+    async fn insert_running_download(
+        pool: &SqlitePool,
+        url: &Url,
+    ) -> (String, PathBuf, PathBuf, PathBuf) {
+        let directory =
+            std::env::temp_dir().join(format!("orangedl-recovery-test-{}", Uuid::new_v4()));
+        tokio::fs::create_dir_all(&directory).await.unwrap();
+        let destination = directory.join("fixture.bin");
+        let temp_path = part_path_for(&destination);
+        let id = Uuid::new_v4().to_string();
+        let download = Download::new(
+            id.clone(),
+            url.to_string(),
+            "fixture.bin".to_owned(),
+            destination.to_string_lossy().to_string(),
+            temp_path.to_string_lossy().to_string(),
+            None,
+        );
+        database::insert_download(pool, &download).await.unwrap();
+        database::set_status(pool, &id, DownloadStatus::Downloading, None)
+            .await
+            .unwrap();
+        (id, directory, destination, temp_path)
+    }
+
+    async fn execute_download_once(
+        pool: &SqlitePool,
+        id: &str,
+        control: &DownloadControl,
+    ) -> Result<DownloadExit> {
+        let (progress_tx, _progress_rx) = mpsc::channel(PROGRESS_EVENT_CAPACITY);
+        DownloadManager::download_once_inner(
+            id,
+            &Client::new(),
+            pool,
+            control,
+            &progress_tx,
+            false,
+            &Arc::new(RwLock::new(HashMap::new())),
+            &AtomicU64::new(GLOBAL_LIMIT_UNLOADED),
+            &Arc::new(RwLock::new(HashMap::new())),
+        )
+        .await
+    }
+
+    async fn restart_download_once(pool: &SqlitePool, id: &str) -> Result<DownloadExit> {
+        database::reset_interrupted(pool, false).await.unwrap();
+        let interrupted = database::get_download(pool, id).await.unwrap().unwrap();
+        assert_eq!(interrupted.status, DownloadStatus::Paused);
+        let queued = database::queue_download_if_resumable(pool, id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(queued.status, DownloadStatus::Queued);
+        database::set_status(pool, id, DownloadStatus::Downloading, None)
+            .await
+            .unwrap();
+        execute_download_once(pool, id, &test_download_control()).await
+    }
+
+    fn variant_data(len: usize) -> Vec<u8> {
+        (0..len)
+            .map(|index| ((index * 7 + 13) % 251) as u8)
+            .collect()
+    }
+
     #[tokio::test]
     async fn publish_drops_superseded_progress_when_channel_is_full() {
         let (progress_tx, mut progress_rx) = mpsc::channel(1);
@@ -3065,6 +3165,170 @@ mod tests {
             tokio::fs::read(&destination).await.unwrap(),
             data.as_slice()
         );
+        server.abort();
+        let _ = tokio::fs::remove_dir_all(directory).await;
+    }
+
+    #[tokio::test]
+    async fn interrupted_contiguous_download_resumes_with_206_and_exact_bytes() {
+        let data = transfer::tests::test_data(512 * 1024 + 123);
+        let (url, server, _fixture, _requests) =
+            transfer::tests::start_transfer_fixture(data.clone(), true, Duration::from_millis(25))
+                .await;
+        let pool = test_pool().await;
+        let (id, directory, destination, temp_path) = insert_running_download(&pool, &url).await;
+
+        let control = test_download_control();
+        let token = control.token.clone();
+        let interrupt = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(35)).await;
+            token.cancel();
+        });
+        let first = execute_download_once(&pool, &id, &control).await.unwrap();
+        interrupt.abort();
+
+        assert_eq!(first, DownloadExit::Interrupted);
+        let partial_len = tokio::fs::metadata(&temp_path).await.unwrap().len();
+        assert!(partial_len > 0, "interruption should leave a partial file");
+        assert!(partial_len < data.len() as u64);
+
+        let resumed = restart_download_once(&pool, &id).await.unwrap();
+
+        assert_eq!(resumed, DownloadExit::Completed);
+        assert_eq!(tokio::fs::read(&destination).await.unwrap(), data);
+        assert!(!tokio::fs::try_exists(&temp_path).await.unwrap());
+        let stored = database::get_download(&pool, &id).await.unwrap().unwrap();
+        assert_eq!(stored.status, DownloadStatus::Completed);
+        assert_eq!(stored.downloaded_bytes, data.len() as u64);
+
+        server.abort();
+        let _ = tokio::fs::remove_dir_all(directory).await;
+    }
+
+    #[tokio::test]
+    async fn interrupted_download_restarts_exactly_when_server_answers_200_to_range() {
+        let data = transfer::tests::test_data(512 * 1024 + 123);
+        let (url, server, _fixture, requests) =
+            transfer::tests::start_transfer_fixture(data.clone(), false, Duration::from_millis(25))
+                .await;
+        let pool = test_pool().await;
+        let (id, directory, destination, temp_path) = insert_running_download(&pool, &url).await;
+
+        let control = test_download_control();
+        let token = control.token.clone();
+        let interrupt = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(35)).await;
+            token.cancel();
+        });
+        let first = execute_download_once(&pool, &id, &control).await.unwrap();
+        interrupt.abort();
+        assert_eq!(first, DownloadExit::Interrupted);
+        assert!(tokio::fs::metadata(&temp_path).await.unwrap().len() > 0);
+
+        let resumed = restart_download_once(&pool, &id).await.unwrap();
+
+        assert_eq!(resumed, DownloadExit::Completed);
+        assert_eq!(tokio::fs::read(&destination).await.unwrap(), data);
+        assert!(requests.lock().unwrap().iter().any(|request| request
+            .range
+            .as_deref()
+            .is_some_and(|range| range.starts_with("bytes="))));
+
+        server.abort();
+        let _ = tokio::fs::remove_dir_all(directory).await;
+    }
+
+    #[tokio::test]
+    async fn interrupted_download_restarts_when_remote_validator_changes() {
+        let original = transfer::tests::test_data(512 * 1024 + 123);
+        let replacement = variant_data(original.len());
+        let (url, server, fixture, _requests) =
+            transfer::tests::start_transfer_fixture(original, true, Duration::from_millis(25))
+                .await;
+        let pool = test_pool().await;
+        let (id, directory, destination, temp_path) = insert_running_download(&pool, &url).await;
+
+        let control = test_download_control();
+        let token = control.token.clone();
+        let interrupt = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(35)).await;
+            token.cancel();
+        });
+        let first = execute_download_once(&pool, &id, &control).await.unwrap();
+        interrupt.abort();
+        assert_eq!(first, DownloadExit::Interrupted);
+        assert!(tokio::fs::metadata(&temp_path).await.unwrap().len() > 0);
+
+        fixture.replace_data(replacement.clone());
+        let resumed = restart_download_once(&pool, &id).await.unwrap();
+
+        assert_eq!(resumed, DownloadExit::Completed);
+        assert_eq!(tokio::fs::read(&destination).await.unwrap(), replacement);
+
+        server.abort();
+        let _ = tokio::fs::remove_dir_all(directory).await;
+    }
+
+    #[tokio::test]
+    async fn segmented_restart_does_not_trust_sparse_part_without_segment_state() {
+        let data = transfer::tests::test_data(18 * 1024 * 1024 + 123);
+        let (url, server, _fixture, _requests) =
+            transfer::tests::start_transfer_fixture(data.clone(), true, Duration::from_millis(4))
+                .await;
+        let pool = test_pool().await;
+        let (id, directory, destination, temp_path) = insert_running_download(&pool, &url).await;
+
+        let control = test_download_control();
+        let token = control.token.clone();
+        let interrupt = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(60)).await;
+            token.cancel();
+        });
+        let first = execute_download_once(&pool, &id, &control).await.unwrap();
+        interrupt.abort();
+        assert_eq!(first, DownloadExit::Interrupted);
+        assert_eq!(
+            tokio::fs::metadata(&temp_path).await.unwrap().len(),
+            data.len() as u64
+        );
+        assert!(transfer::has_state(&temp_path).await);
+
+        transfer::remove_state(&temp_path).await;
+        let resumed = restart_download_once(&pool, &id).await.unwrap();
+
+        assert_eq!(resumed, DownloadExit::Completed);
+        assert_eq!(tokio::fs::read(&destination).await.unwrap(), data);
+
+        server.abort();
+        let _ = tokio::fs::remove_dir_all(directory).await;
+    }
+
+    #[tokio::test]
+    async fn segmented_restart_does_not_trust_state_when_part_file_is_missing() {
+        let data = transfer::tests::test_data(18 * 1024 * 1024 + 123);
+        let (url, server, _fixture, _requests) =
+            transfer::tests::start_transfer_fixture(data.clone(), true, Duration::from_millis(4))
+                .await;
+        let pool = test_pool().await;
+        let (id, directory, destination, temp_path) = insert_running_download(&pool, &url).await;
+
+        let control = test_download_control();
+        let token = control.token.clone();
+        let interrupt = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(60)).await;
+            token.cancel();
+        });
+        let first = execute_download_once(&pool, &id, &control).await.unwrap();
+        interrupt.abort();
+        assert_eq!(first, DownloadExit::Interrupted);
+        assert!(transfer::has_state(&temp_path).await);
+
+        tokio::fs::remove_file(&temp_path).await.unwrap();
+        let resumed = restart_download_once(&pool, &id).await.unwrap();
+
+        assert_eq!(resumed, DownloadExit::Completed);
+        assert_eq!(tokio::fs::read(&destination).await.unwrap(), data);
+
         server.abort();
         let _ = tokio::fs::remove_dir_all(directory).await;
     }
