@@ -308,7 +308,7 @@ function recoveryActionText(download: Download, settings: AppSettings, scheduleB
     const retryAt = formatClockTime(download.nextRetryAt);
     return scheduleBlocked
       ? `Retry ${retryAt}; queue opens ${minuteClock(start ?? 0)}`
-      : `Retry ${retryAt} — Start next now`;
+      : `Retry ${retryAt} — Start next skips wait`;
   }
   if (scheduleBlocked) {
     return `Queue opens ${minuteClock(start ?? 0)}`;
