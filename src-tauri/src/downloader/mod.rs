@@ -1651,13 +1651,16 @@ impl DownloadManager {
             })
             .or(download.total_bytes);
 
+        let metadata_file_name = if download.custom_file_name {
+            None
+        } else {
+            response_file_name.and_then(parse_content_disposition_filename)
+        };
         database::update_transfer_metadata(
             pool,
             id,
             total_bytes,
-            response_file_name
-                .and_then(parse_content_disposition_filename)
-                .as_deref(),
+            metadata_file_name.as_deref(),
             response_etag.as_deref(),
             response_last_modified.as_deref(),
         )
