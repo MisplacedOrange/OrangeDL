@@ -183,6 +183,20 @@ pub async fn migrate(pool: &SqlitePool) -> Result<()> {
             .await?;
     }
 
+    if applied_version < 6 {
+        // v6: preserve whether the user explicitly chose a file name.
+        add_column_if_missing(
+            &mut *transaction,
+            "ALTER TABLE downloads ADD COLUMN custom_file_name INTEGER NOT NULL DEFAULT 0",
+        )
+        .await?;
+
+        sqlx::query("INSERT INTO schema_migrations (version, applied_at) VALUES (6, ?)")
+            .bind(now())
+            .execute(&mut *transaction)
+            .await?;
+    }
+
     transaction.commit().await?;
     Ok(())
 }
@@ -217,9 +231,9 @@ pub async fn insert_download(pool: &SqlitePool, download: &Download) -> Result<(
             id, url, file_name, destination, temp_path, total_bytes,
             downloaded_bytes, status, speed_bps, error, created_at, updated_at,
             speed_limit_bps, retry_count, max_retries,
-            queued_at, checksum_sha256
+            queued_at, checksum_sha256, custom_file_name
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         "#,
     )
     .bind(&download.id)
@@ -239,6 +253,7 @@ pub async fn insert_download(pool: &SqlitePool, download: &Download) -> Result<(
     .bind(download.max_retries as i64)
     .bind(&download.created_at)
     .bind(download.checksum_sha256.as_deref())
+    .bind(download.custom_file_name)
     .execute(pool)
     .await?;
 
@@ -252,7 +267,7 @@ pub async fn list_downloads(pool: &SqlitePool) -> Result<Vec<Download>> {
                status, speed_bps, error, created_at, updated_at, queued_at, next_retry_at, speed_limit_bps,
                COALESCE(retry_count, 0) as retry_count,
                COALESCE(max_retries, 3) as max_retries,
-               checksum_sha256, completed_at
+               checksum_sha256, custom_file_name, completed_at
         FROM downloads
         "#,
     )
@@ -270,7 +285,7 @@ pub async fn find_active_download_by_url(pool: &SqlitePool, url: &str) -> Result
                status, speed_bps, error, created_at, updated_at, queued_at, next_retry_at, speed_limit_bps,
                COALESCE(retry_count, 0) as retry_count,
                COALESCE(max_retries, 3) as max_retries,
-               checksum_sha256, completed_at
+               checksum_sha256, custom_file_name, completed_at
         FROM downloads
         WHERE url = ? AND status IN ('queued', 'downloading', 'paused')
         ORDER BY created_at DESC
@@ -292,7 +307,7 @@ pub async fn get_download(pool: &SqlitePool, id: &str) -> Result<Option<Download
                status, speed_bps, error, created_at, updated_at, queued_at, next_retry_at, speed_limit_bps,
                COALESCE(retry_count, 0) as retry_count,
                COALESCE(max_retries, 3) as max_retries,
-               checksum_sha256, completed_at
+               checksum_sha256, custom_file_name, completed_at
         FROM downloads
         WHERE id = ?
         "#,
@@ -321,7 +336,7 @@ pub async fn get_next_queued(pool: &SqlitePool, limit: u32) -> Result<Vec<Downlo
                status, speed_bps, error, created_at, updated_at, queued_at, next_retry_at, speed_limit_bps,
                COALESCE(retry_count, 0) as retry_count,
                COALESCE(max_retries, 3) as max_retries,
-               checksum_sha256, completed_at
+               checksum_sha256, custom_file_name, completed_at
         FROM downloads
         WHERE status = 'queued'
           AND (next_retry_at IS NULL OR next_retry_at <= ?)
@@ -495,7 +510,7 @@ pub async fn set_status(
                   status, speed_bps, error, created_at, updated_at, queued_at, next_retry_at, speed_limit_bps,
                   COALESCE(retry_count, 0) as retry_count,
                   COALESCE(max_retries, 3) as max_retries,
-                  checksum_sha256, completed_at
+                  checksum_sha256, custom_file_name, completed_at
         "#,
     )
     .bind(status.as_str())
@@ -576,7 +591,7 @@ pub async fn cancel_download(pool: &SqlitePool, id: &str) -> Result<Option<Downl
                   status, speed_bps, error, created_at, updated_at, queued_at, next_retry_at, speed_limit_bps,
                   COALESCE(retry_count, 0) as retry_count,
                   COALESCE(max_retries, 3) as max_retries,
-                  checksum_sha256, completed_at
+                  checksum_sha256, custom_file_name, completed_at
         "#,
     )
     .bind(now())
@@ -719,7 +734,7 @@ pub async fn update_download_speed_limit(
                   status, speed_bps, error, created_at, updated_at, queued_at, next_retry_at, speed_limit_bps,
                   COALESCE(retry_count, 0) as retry_count,
                   COALESCE(max_retries, 3) as max_retries,
-                  checksum_sha256, completed_at
+                  checksum_sha256, custom_file_name, completed_at
         "#,
     )
     .bind(speed_limit_bps.map(to_i64))
@@ -1311,7 +1326,7 @@ pub async fn update_download_destination(
                   status, speed_bps, error, created_at, updated_at, queued_at, next_retry_at, speed_limit_bps,
                   COALESCE(retry_count, 0) as retry_count,
                   COALESCE(max_retries, 3) as max_retries,
-                  checksum_sha256, completed_at
+                  checksum_sha256, custom_file_name, completed_at
         "#,
     )
     .bind(destination)
@@ -1526,6 +1541,7 @@ fn download_from_row(row: SqliteRow) -> std::result::Result<Download, sqlx::Erro
         queued_at: row.try_get("queued_at")?,
         next_retry_at: row.try_get("next_retry_at")?,
         checksum_sha256: row.try_get("checksum_sha256")?,
+        custom_file_name: row.try_get::<i64, _>("custom_file_name")? != 0,
         completed_at: row.try_get("completed_at")?,
     }))
 }
@@ -1560,7 +1576,7 @@ pub async fn insert_video_download(
             id, url, file_name, destination, temp_path, total_bytes,
             downloaded_bytes, status, speed_bps, error, created_at, updated_at,
             speed_limit_bps, retry_count, max_retries,
-            queued_at, checksum_sha256, media_format
+            queued_at, checksum_sha256, custom_file_name, media_format
         )
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         "#,
@@ -1582,6 +1598,7 @@ pub async fn insert_video_download(
     .bind(download.max_retries as i64)
     .bind(now())
     .bind(download.checksum_sha256.as_deref())
+    .bind(download.custom_file_name)
     .bind(media_format)
     .execute(pool)
     .await?;
@@ -1630,7 +1647,7 @@ mod tests {
     async fn insert_and_retrieve_download() {
         let pool = in_memory_pool().await;
 
-        let dl = crate::models::Download::new(
+        let mut dl = crate::models::Download::new(
             "test-id-1".to_string(),
             "https://example.com/file.zip".to_string(),
             "file.zip".to_string(),
@@ -1638,6 +1655,7 @@ mod tests {
             "/tmp/file.zip.part".to_string(),
             None,
         );
+        dl.custom_file_name = true;
 
         insert_download(&pool, &dl).await.expect("insert");
         let result = get_download(&pool, "test-id-1").await.expect("get");
@@ -1645,6 +1663,7 @@ mod tests {
         let fetched = result.unwrap();
         assert_eq!(fetched.id, "test-id-1");
         assert_eq!(fetched.status, crate::models::DownloadStatus::Queued);
+        assert!(fetched.custom_file_name);
     }
 
     #[tokio::test]

@@ -198,6 +198,7 @@ pub struct Download {
     pub retry_count: u32,
     pub max_retries: u32,
     pub checksum_sha256: Option<String>,
+    pub custom_file_name: bool,
 }
 
 impl Download {
@@ -233,6 +234,7 @@ impl Download {
             retry_count: 0,
             max_retries: 3,
             checksum_sha256: None,
+            custom_file_name: false,
         }
     }
 }
@@ -258,6 +260,7 @@ pub struct DownloadRow {
     pub retry_count: i64,
     pub max_retries: i64,
     pub checksum_sha256: Option<String>,
+    pub custom_file_name: bool,
 }
 
 impl From<DownloadRow> for Download {
@@ -294,6 +297,7 @@ impl From<DownloadRow> for Download {
             retry_count: row.retry_count.max(0) as u32,
             max_retries: row.max_retries.max(0) as u32,
             checksum_sha256: row.checksum_sha256,
+            custom_file_name: row.custom_file_name,
         }
     }
 }

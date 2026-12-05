@@ -521,6 +521,11 @@ impl DownloadManager {
         )
         .await?;
 
+        let custom_file_name = request
+            .file_name
+            .as_deref()
+            .map(str::trim)
+            .is_some_and(|name| !name.is_empty());
         let guessed_name = request
             .file_name
             .as_deref()
@@ -575,6 +580,7 @@ impl DownloadManager {
                 .or(default_speed_limit_bps),
         );
         download.checksum_sha256 = checksum_sha256;
+        download.custom_file_name = custom_file_name;
         if request.start_paused.unwrap_or(false) {
             download.status = DownloadStatus::Paused;
         }
@@ -1597,39 +1603,42 @@ impl DownloadManager {
             .get(CONTENT_DISPOSITION)
             .and_then(|v| v.to_str().ok());
         {
-            if let Some(name) = response_file_name.and_then(parse_content_disposition_filename) {
-                let sanitized = sanitize_file_name(&name, id);
-                if sanitized != download.file_name
-                    && downloaded_bytes == 0
-                    && !segmented_state_exists
+            if !download.custom_file_name {
+                if let Some(name) = response_file_name.and_then(parse_content_disposition_filename)
                 {
-                    if let Some(parent) = destination.parent() {
-                        if let Ok(new_destination) =
-                            reserve_unique_destination(parent, &sanitized).await
-                        {
-                            let new_temp_path = part_path_for(&new_destination);
-                            let updated = database::update_download_paths(
-                                pool,
-                                id,
-                                &new_destination.to_string_lossy(),
-                                &new_temp_path.to_string_lossy(),
-                                new_destination
-                                    .file_name()
-                                    .and_then(|value| value.to_str())
-                                    .unwrap_or(&sanitized),
-                            )
-                            .await;
-                            if updated.is_ok() {
-                                release_destination_claim(&temp_path).await;
-                                destination = new_destination;
-                                temp_path = new_temp_path;
-                            } else {
-                                release_destination_claim(&new_temp_path).await;
+                    let sanitized = sanitize_file_name(&name, id);
+                    if sanitized != download.file_name
+                        && downloaded_bytes == 0
+                        && !segmented_state_exists
+                    {
+                        if let Some(parent) = destination.parent() {
+                            if let Ok(new_destination) =
+                                reserve_unique_destination(parent, &sanitized).await
+                            {
+                                let new_temp_path = part_path_for(&new_destination);
+                                let updated = database::update_download_paths(
+                                    pool,
+                                    id,
+                                    &new_destination.to_string_lossy(),
+                                    &new_temp_path.to_string_lossy(),
+                                    new_destination
+                                        .file_name()
+                                        .and_then(|value| value.to_str())
+                                        .unwrap_or(&sanitized),
+                                )
+                                .await;
+                                if updated.is_ok() {
+                                    release_destination_claim(&temp_path).await;
+                                    destination = new_destination;
+                                    temp_path = new_temp_path;
+                                } else {
+                                    release_destination_claim(&new_temp_path).await;
+                                }
                             }
                         }
+                    } else if sanitized != download.file_name {
+                        let _ = database::update_download_filename(pool, id, &sanitized).await;
                     }
-                } else if sanitized != download.file_name {
-                    let _ = database::update_download_filename(pool, id, &sanitized).await;
                 }
             }
         }
