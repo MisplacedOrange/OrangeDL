@@ -3359,11 +3359,13 @@ mod tests {
         assert_eq!(resumed, DownloadExit::Completed);
         assert_eq!(tokio::fs::read(&destination).await.unwrap(), data);
         assert!(!transfer::has_state(&temp_path).await);
-        let requests = requests.lock().unwrap();
-        assert!(requests
-            .iter()
-            .skip(1)
-            .any(|request| request.range.is_some()));
+        {
+            let requests = requests.lock().unwrap();
+            assert!(requests
+                .iter()
+                .skip(1)
+                .any(|request| request.range.is_some()));
+        }
 
         server.abort();
         let _ = tokio::fs::remove_dir_all(directory).await;
