@@ -638,7 +638,7 @@ pub async fn set_all_downloading_to_paused(pool: &SqlitePool) -> Result<Vec<Stri
 
 pub async fn set_all_paused_to_queued(pool: &SqlitePool) -> Result<Vec<Download>> {
     let rows = sqlx::query(
-        "UPDATE downloads SET status = 'queued', updated_at = ? WHERE status = 'paused' RETURNING *",
+        "UPDATE downloads SET status = 'queued', error = NULL, next_retry_at = NULL, updated_at = ? WHERE status = 'paused' RETURNING *",
     )
     .bind(now())
     .fetch_all(pool)
@@ -1839,6 +1839,39 @@ mod tests {
                 .first()
                 .map(|(id, _)| id.as_str()),
             Some("manual")
+        );
+    }
+
+    #[tokio::test]
+    async fn resume_all_overrides_scheduled_retry_backoff() {
+        let pool = in_memory_pool().await;
+        let dl = crate::models::Download::new(
+            "bulk".to_string(),
+            "https://example.com/bulk.zip".to_string(),
+            "bulk.zip".to_string(),
+            "/tmp/bulk.zip".to_string(),
+            "/tmp/bulk.zip.part".to_string(),
+            None,
+        );
+        insert_download(&pool, &dl).await.expect("insert");
+        schedule_download_retry(&pool, "bulk", "2999-01-01T00:00:00Z", "retry later")
+            .await
+            .expect("schedule");
+        reset_interrupted(&pool, false)
+            .await
+            .expect("pause queued retry");
+
+        let rows = set_all_paused_to_queued(&pool).await.expect("resume all");
+
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].next_retry_at, None);
+        assert_eq!(
+            get_next_queued_id_urls(&pool, 10)
+                .await
+                .expect("queued scan")
+                .first()
+                .map(|(id, _)| id.as_str()),
+            Some("bulk")
         );
     }
 
