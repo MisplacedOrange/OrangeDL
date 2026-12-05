@@ -1578,7 +1578,7 @@ pub async fn insert_video_download(
             speed_limit_bps, retry_count, max_retries,
             queued_at, checksum_sha256, custom_file_name, media_format
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         "#,
     )
     .bind(&download.id)
@@ -1664,6 +1664,31 @@ mod tests {
         assert_eq!(fetched.id, "test-id-1");
         assert_eq!(fetched.status, crate::models::DownloadStatus::Queued);
         assert!(fetched.custom_file_name);
+    }
+
+    #[tokio::test]
+    async fn insert_video_download_preserves_recovery_fields() {
+        let pool = in_memory_pool().await;
+        let mut dl = crate::models::Download::new(
+            "video-id".to_string(),
+            "https://example.com/video".to_string(),
+            "video.mp4".to_string(),
+            "/tmp/video.mp4".to_string(),
+            "/tmp/video.part".to_string(),
+            None,
+        );
+        dl.custom_file_name = true;
+
+        insert_video_download(&pool, &dl, "best")
+            .await
+            .expect("insert video");
+        let fetched = get_download(&pool, "video-id")
+            .await
+            .expect("get")
+            .expect("download exists");
+
+        assert!(fetched.custom_file_name);
+        assert_eq!(fetched.status, crate::models::DownloadStatus::Queued);
     }
 
     #[tokio::test]
