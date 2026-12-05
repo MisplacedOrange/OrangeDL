@@ -12,6 +12,9 @@ interface DownloadCardProps {
   download: Download;
   pinned?: boolean;
   queuePosition?: number;
+  recoveryActionText?: string | null;
+  scheduleBlocked?: boolean;
+  onOpenScheduleSettings?: () => void;
   expanded?: boolean;
   selected?: boolean;
   onToggleSelected?: (id: string) => void;
@@ -46,6 +49,9 @@ export const DownloadCard = memo(function DownloadCard({
   download,
   pinned = false,
   queuePosition,
+  recoveryActionText,
+  scheduleBlocked = false,
+  onOpenScheduleSettings,
   expanded: controlledExpanded,
   selected = false,
   onToggleSelected,
@@ -270,6 +276,7 @@ export const DownloadCard = memo(function DownloadCard({
               </div>
               <div className="download-status-copy">
                 <span>{statusLabel(download.status)}{download.status === "queued" && queuePosition ? ` · #${queuePosition}` : ""}</span>
+                {recoveryActionText ? <span className="download-waiting-copy">{recoveryActionText}</span> : null}
                 <span className="tabular">{Math.round(progress)}%</span>
               </div>
             </>
@@ -293,9 +300,14 @@ export const DownloadCard = memo(function DownloadCard({
               {download.status === "failed" ? "Retry" : "Resume"}
             </button>
           ) : null}
-          {download.status === "queued" && onPrioritize ? (
+          {download.status === "queued" && onPrioritize && !scheduleBlocked ? (
             <button type="button" className="row-action" onClick={() => onPrioritize(download.id)} aria-label={`Move ${download.fileName} to front of queue`}>
               Start next
+            </button>
+          ) : null}
+          {download.status === "queued" && scheduleBlocked && onOpenScheduleSettings ? (
+            <button type="button" className="row-action" onClick={onOpenScheduleSettings} aria-label="Open download schedule settings">
+              Schedule settings
             </button>
           ) : null}
           {canCancel ? (

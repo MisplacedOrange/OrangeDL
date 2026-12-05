@@ -193,10 +193,12 @@ pub struct Download {
     pub updated_at: String,
     pub completed_at: Option<String>,
     pub queued_at: Option<String>,
+    pub next_retry_at: Option<String>,
     pub speed_limit_bps: Option<u64>,
     pub retry_count: u32,
     pub max_retries: u32,
     pub checksum_sha256: Option<String>,
+    pub custom_file_name: bool,
 }
 
 impl Download {
@@ -227,10 +229,12 @@ impl Download {
             updated_at: now.clone(),
             completed_at: None,
             queued_at: Some(now),
+            next_retry_at: None,
             speed_limit_bps,
             retry_count: 0,
             max_retries: 3,
             checksum_sha256: None,
+            custom_file_name: false,
         }
     }
 }
@@ -251,10 +255,12 @@ pub struct DownloadRow {
     pub updated_at: String,
     pub completed_at: Option<String>,
     pub queued_at: Option<String>,
+    pub next_retry_at: Option<String>,
     pub speed_limit_bps: Option<i64>,
     pub retry_count: i64,
     pub max_retries: i64,
     pub checksum_sha256: Option<String>,
+    pub custom_file_name: bool,
 }
 
 impl From<DownloadRow> for Download {
@@ -286,10 +292,12 @@ impl From<DownloadRow> for Download {
             updated_at: row.updated_at,
             completed_at: row.completed_at,
             queued_at: row.queued_at,
+            next_retry_at: row.next_retry_at,
             speed_limit_bps: row.speed_limit_bps.and_then(non_negative_u64),
             retry_count: row.retry_count.max(0) as u32,
             max_retries: row.max_retries.max(0) as u32,
             checksum_sha256: row.checksum_sha256,
+            custom_file_name: row.custom_file_name,
         }
     }
 }

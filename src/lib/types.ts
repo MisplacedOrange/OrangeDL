@@ -28,10 +28,12 @@ export interface Download {
   updatedAt: string;
   completedAt: string | null;
   queuedAt: string | null;
+  nextRetryAt: string | null;
   speedLimitBps: number | null;
   retryCount: number;
   maxRetries: number;
   checksumSha256: string | null;
+  customFileName: boolean;
 }
 
 export interface DownloadProgress {

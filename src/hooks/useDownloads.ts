@@ -72,9 +72,11 @@ function sameDownload(left: Download, right: Download): boolean {
     left.createdAt === right.createdAt &&
     left.updatedAt === right.updatedAt &&
     left.speedLimitBps === right.speedLimitBps &&
+    left.nextRetryAt === right.nextRetryAt &&
     left.retryCount === right.retryCount &&
     left.maxRetries === right.maxRetries &&
-    left.checksumSha256 === right.checksumSha256;
+    left.checksumSha256 === right.checksumSha256 &&
+    left.customFileName === right.customFileName;
 }
 
 const DEFAULT_SETTINGS: AppSettings = {

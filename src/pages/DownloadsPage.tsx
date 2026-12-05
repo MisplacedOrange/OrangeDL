@@ -268,6 +268,54 @@ function parseImportDefinitions(text: string): StartDownloadRequest[] {
   return requests;
 }
 
+
+function minuteClock(minute: number): string {
+  const hours = Math.floor(minute / 60).toString().padStart(2, "0");
+  const minutes = (minute % 60).toString().padStart(2, "0");
+  return `${hours}:${minutes}`;
+}
+
+function outsideDownloadSchedule(settings: AppSettings): boolean {
+  if (!settings.downloadScheduleEnabled) return false;
+  const start = settings.downloadScheduleStartMinute;
+  const end = settings.downloadScheduleEndMinute;
+  if (start == null || end == null) return false;
+  const now = new Date();
+  const minute = now.getHours() * 60 + now.getMinutes();
+  const inside = start <= end ? minute >= start && minute < end : minute >= start || minute < end;
+  return !inside;
+}
+
+function formatClockTime(value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "later" : date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+function recoveryActionText(download: Download, settings: AppSettings, scheduleBlocked: boolean): string | null {
+  if (download.status === "paused") {
+    return download.downloadedBytes > 0
+      ? "Paused — Resume partial file"
+      : "Paused — Resume when ready";
+  }
+  if (download.status === "failed") {
+    return download.downloadedBytes > 0
+      ? "Failed — Retry partial file"
+      : "Failed — Retry transfer";
+  }
+  if (download.status !== "queued") return null;
+  const start = settings.downloadScheduleStartMinute;
+  if (download.nextRetryAt && Date.parse(download.nextRetryAt) > Date.now()) {
+    const retryAt = formatClockTime(download.nextRetryAt);
+    return scheduleBlocked
+      ? `Retry ${retryAt}; queue opens ${minuteClock(start ?? 0)}`
+      : `Retry ${retryAt} — Start next skips wait`;
+  }
+  if (scheduleBlocked) {
+    return `Queue opens ${minuteClock(start ?? 0)}`;
+  }
+  return "Queued — Start next moves up";
+}
+
 // --- Component ---------------------------------------------------------------
 
 export function DownloadsPage({
@@ -462,6 +510,7 @@ export function DownloadsPage({
     return new Map(queued.map((download, index) => [download.id, index + 1]));
   }, [downloads]);
 
+  const scheduleBlocked = outsideDownloadSchedule(settings);
   const useVirtualRows = visibleDownloads.length >= 50;
   const rowGap = compact ? 2 : 8;
   const rowVirtualizer = useVirtualizer({
@@ -703,6 +752,9 @@ export function DownloadsPage({
         download={download}
         pinned={pinnedIds.has(download.id)}
         queuePosition={queuePositions.get(download.id)}
+        recoveryActionText={recoveryActionText(download, settings, scheduleBlocked)}
+        scheduleBlocked={scheduleBlocked}
+        onOpenScheduleSettings={onNavigateToSettings}
         expanded={expandedIds.has(download.id)}
         selected={selectedIds.has(download.id)}
         onToggleSelected={toggleSelected}
