@@ -199,22 +199,13 @@ where
 }
 
 pub async fn reset_interrupted(pool: &SqlitePool, auto_resume: bool) -> Result<()> {
-    let target_status = if auto_resume { "queued" } else { "paused" };
+    let statement = if auto_resume {
+        "UPDATE downloads SET status = 'queued', speed_bps = 0, updated_at = ? WHERE status = 'downloading'"
+    } else {
+        "UPDATE downloads SET status = 'paused', speed_bps = 0, updated_at = ? WHERE status IN ('downloading', 'queued')"
+    };
 
-    sqlx::query(
-        r#"
-        UPDATE downloads
-        SET status = ?,
-            speed_bps = 0,
-            updated_at = ?
-        WHERE status = 'downloading' OR (? = 'paused' AND status = 'queued')
-        "#,
-    )
-    .bind(target_status)
-    .bind(now())
-    .bind(target_status)
-    .execute(pool)
-    .await?;
+    sqlx::query(statement).bind(now()).execute(pool).await?;
 
     Ok(())
 }
@@ -1772,6 +1763,32 @@ mod tests {
                 .map(|(id, _)| id.as_str()),
             Some("retry")
         );
+    }
+
+    #[tokio::test]
+    async fn restart_without_auto_resume_pauses_interrupted_and_queued_rows() {
+        let pool = in_memory_pool().await;
+        for (id, status) in [("interrupted", "downloading"), ("waiting", "queued")] {
+            let mut dl = crate::models::Download::new(
+                id.to_string(),
+                format!("https://example.com/{id}.zip"),
+                format!("{id}.zip"),
+                format!("/tmp/{id}.zip"),
+                format!("/tmp/{id}.zip.part"),
+                None,
+            );
+            dl.status = status.parse().unwrap();
+            insert_download(&pool, &dl).await.expect("insert");
+        }
+
+        reset_interrupted(&pool, false).await.expect("reset");
+
+        for id in ["interrupted", "waiting"] {
+            assert_eq!(
+                get_download_status(&pool, id).await.expect("status"),
+                Some(crate::models::DownloadStatus::Paused)
+            );
+        }
     }
 
     #[tokio::test]
