@@ -799,6 +799,10 @@ pub(super) mod tests {
             state.version += 1;
             state.data = Arc::new(data);
         }
+
+        pub(crate) fn set_honor_ranges(&self, honor_ranges: bool) {
+            self.state.lock().unwrap().honor_ranges = honor_ranges;
+        }
     }
 
     struct FixtureState {
