@@ -33,6 +33,7 @@ export interface Download {
   retryCount: number;
   maxRetries: number;
   checksumSha256: string | null;
+  customFileName: boolean;
 }
 
 export interface DownloadProgress {

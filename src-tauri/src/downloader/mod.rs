@@ -3285,6 +3285,37 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn segmented_restart_replaces_exact_bytes_when_remote_validator_changes() {
+        let original = transfer::tests::test_data(18 * 1024 * 1024 + 123);
+        let replacement = variant_data(original.len());
+        let (url, server, fixture, _requests) =
+            transfer::tests::start_transfer_fixture(original, true, Duration::from_millis(4)).await;
+        let pool = test_pool().await;
+        let (id, directory, destination, temp_path) = insert_running_download(&pool, &url).await;
+
+        let control = test_download_control();
+        let token = control.token.clone();
+        let interrupt = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(60)).await;
+            token.cancel();
+        });
+        let first = execute_download_once(&pool, &id, &control).await.unwrap();
+        interrupt.abort();
+        assert_eq!(first, DownloadExit::Interrupted);
+        assert!(transfer::has_state(&temp_path).await);
+
+        fixture.replace_data(replacement.clone());
+        let resumed = restart_download_once(&pool, &id).await.unwrap();
+
+        assert_eq!(resumed, DownloadExit::Completed);
+        assert_eq!(tokio::fs::read(&destination).await.unwrap(), replacement);
+        assert!(!transfer::has_state(&temp_path).await);
+
+        server.abort();
+        let _ = tokio::fs::remove_dir_all(directory).await;
+    }
+
+    #[tokio::test]
     async fn segmented_restart_does_not_trust_sparse_part_without_segment_state() {
         let data = transfer::tests::test_data(18 * 1024 * 1024 + 123);
         let (url, server, _fixture, _requests) =
