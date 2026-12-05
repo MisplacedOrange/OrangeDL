@@ -350,7 +350,7 @@ pub async fn get_executor_summary(pool: &SqlitePool) -> Result<ExecutorSummary> 
             COALESCE(SUM(status = 'completed'), 0) AS completed,
             COALESCE(SUM(status = 'failed'), 0) AS failed,
             COALESCE(SUM(status = 'cancelled'), 0) AS cancelled,
-            COALESCE(SUM(CASE WHEN status = 'downloading' THEN speed_bps ELSE 0 END), 0.0) AS total_speed_bps,
+            CAST(COALESCE(SUM(CASE WHEN status = 'downloading' THEN speed_bps ELSE 0 END), 0) AS REAL) AS total_speed_bps,
             (SELECT value FROM settings WHERE key = ?) AS max_concurrent_value
         FROM downloads
         "#,
@@ -1988,6 +1988,33 @@ mod tests {
         assert_eq!(summary.failed, 1);
         assert_eq!(summary.cancelled, 1);
         assert_eq!(summary.total_speed_bps, 1024.0);
+    }
+
+    #[tokio::test]
+    async fn executor_summary_decodes_zero_speed_as_real() {
+        let pool = in_memory_pool().await;
+        let dl = crate::models::Download::new(
+            "zero-speed".to_string(),
+            "https://example.com/zero.zip".to_string(),
+            "zero.zip".to_string(),
+            "/tmp/zero.zip".to_string(),
+            "/tmp/zero.zip.part".to_string(),
+            None,
+        );
+        insert_download(&pool, &dl).await.expect("insert");
+        set_status(
+            &pool,
+            "zero-speed",
+            crate::models::DownloadStatus::Downloading,
+            None,
+        )
+        .await
+        .expect("set status");
+
+        let summary = get_executor_summary(&pool).await.expect("summary");
+
+        assert_eq!(summary.active, 1);
+        assert_eq!(summary.total_speed_bps, 0.0);
     }
 
     #[tokio::test]

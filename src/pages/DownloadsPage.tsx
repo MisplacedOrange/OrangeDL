@@ -294,28 +294,26 @@ function formatClockTime(value: string): string {
 function recoveryActionText(download: Download, settings: AppSettings, scheduleBlocked: boolean): string | null {
   if (download.status === "paused") {
     return download.downloadedBytes > 0
-      ? "Paused — partial file kept. Resume continues recovery."
-      : "Paused — Resume when ready.";
+      ? "Paused — Resume partial file"
+      : "Paused — Resume when ready";
   }
   if (download.status === "failed") {
     return download.downloadedBytes > 0
-      ? "Failed — Retry resumes usable partial data or safely restarts it."
-      : "Failed — Retry starts the transfer again.";
+      ? "Failed — Retry partial file"
+      : "Failed — Retry transfer";
   }
   if (download.status !== "queued") return null;
   const start = settings.downloadScheduleStartMinute;
-  const end = settings.downloadScheduleEndMinute;
-  const window = start != null && end != null ? `${minuteClock(start)}–${minuteClock(end)}` : "the configured window";
   if (download.nextRetryAt && Date.parse(download.nextRetryAt) > Date.now()) {
     const retryAt = formatClockTime(download.nextRetryAt);
     return scheduleBlocked
-      ? `Retry waiting until ${retryAt}; scheduled queue ${window} is also closed.`
-      : `Retry waiting until ${retryAt} — Start next runs it now.`;
+      ? `Retry ${retryAt}; queue opens ${minuteClock(start ?? 0)}`
+      : `Retry ${retryAt} — Start next now`;
   }
   if (scheduleBlocked) {
-    return `Waiting for scheduled queue ${window} — automatic starts are paused.`;
+    return `Queue opens ${minuteClock(start ?? 0)}`;
   }
-  return "Waiting for a free download slot — Start next moves it forward.";
+  return "Queued — Start next moves up";
 }
 
 // --- Component ---------------------------------------------------------------
