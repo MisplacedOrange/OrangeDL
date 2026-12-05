@@ -2947,20 +2947,30 @@ mod tests {
         pool: &SqlitePool,
         url: &Url,
     ) -> (String, PathBuf, PathBuf, PathBuf) {
+        insert_named_download(pool, url, "fixture.bin", false).await
+    }
+
+    async fn insert_named_download(
+        pool: &SqlitePool,
+        url: &Url,
+        file_name: &str,
+        custom_file_name: bool,
+    ) -> (String, PathBuf, PathBuf, PathBuf) {
         let directory =
             std::env::temp_dir().join(format!("orangedl-recovery-test-{}", Uuid::new_v4()));
         tokio::fs::create_dir_all(&directory).await.unwrap();
-        let destination = directory.join("fixture.bin");
+        let destination = directory.join(file_name);
         let temp_path = part_path_for(&destination);
         let id = Uuid::new_v4().to_string();
-        let download = Download::new(
+        let mut download = Download::new(
             id.clone(),
             url.to_string(),
-            "fixture.bin".to_owned(),
+            file_name.to_owned(),
             destination.to_string_lossy().to_string(),
             temp_path.to_string_lossy().to_string(),
             None,
         );
+        download.custom_file_name = custom_file_name;
         database::insert_download(pool, &download).await.unwrap();
         database::set_status(pool, &id, DownloadStatus::Downloading, None)
             .await
@@ -3215,6 +3225,38 @@ mod tests {
         let stored = database::get_download(&pool, &id).await.unwrap().unwrap();
         assert_eq!(stored.status, DownloadStatus::Completed);
         assert_eq!(stored.downloaded_bytes, data.len() as u64);
+
+        server.abort();
+        let _ = tokio::fs::remove_dir_all(directory).await;
+    }
+
+    #[tokio::test]
+    async fn custom_file_name_survives_content_disposition_metadata() {
+        let data = transfer::tests::test_data(256 * 1024 + 17);
+        let (url, server, _fixture, _requests) =
+            transfer::tests::start_transfer_fixture_with_content_disposition(
+                data.clone(),
+                Duration::ZERO,
+                "server-renamed.bin",
+            )
+            .await;
+        let pool = test_pool().await;
+        let (id, directory, destination, _temp_path) =
+            insert_named_download(&pool, &url, "user-chosen.bin", true).await;
+
+        let result = execute_download_once(&pool, &id, &test_download_control())
+            .await
+            .unwrap();
+
+        assert_eq!(result, DownloadExit::Completed);
+        assert_eq!(tokio::fs::read(&destination).await.unwrap(), data);
+        assert!(!tokio::fs::try_exists(directory.join("server-renamed.bin"))
+            .await
+            .unwrap());
+        let stored = database::get_download(&pool, &id).await.unwrap().unwrap();
+        assert_eq!(stored.file_name, "user-chosen.bin");
+        assert_eq!(stored.destination, destination.to_string_lossy());
+        assert!(stored.custom_file_name);
 
         server.abort();
         let _ = tokio::fs::remove_dir_all(directory).await;

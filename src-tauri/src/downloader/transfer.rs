@@ -806,6 +806,7 @@ pub(super) mod tests {
         version: u64,
         honor_ranges: bool,
         write_delay: Duration,
+        content_disposition: Option<String>,
     }
 
     #[derive(Debug, Clone, PartialEq, Eq)]
@@ -824,6 +825,39 @@ pub(super) mod tests {
         FixtureControl,
         Arc<std::sync::Mutex<Vec<FixtureRequest>>>,
     ) {
+        start_transfer_fixture_impl(data, honor_ranges, write_delay, None).await
+    }
+
+    pub(crate) async fn start_transfer_fixture_with_content_disposition(
+        data: Vec<u8>,
+        write_delay: Duration,
+        file_name: &str,
+    ) -> (
+        Url,
+        tokio::task::JoinHandle<()>,
+        FixtureControl,
+        Arc<std::sync::Mutex<Vec<FixtureRequest>>>,
+    ) {
+        start_transfer_fixture_impl(
+            data,
+            true,
+            write_delay,
+            Some(format!("attachment; filename=\"{file_name}\"")),
+        )
+        .await
+    }
+
+    async fn start_transfer_fixture_impl(
+        data: Vec<u8>,
+        honor_ranges: bool,
+        write_delay: Duration,
+        content_disposition: Option<String>,
+    ) -> (
+        Url,
+        tokio::task::JoinHandle<()>,
+        FixtureControl,
+        Arc<std::sync::Mutex<Vec<FixtureRequest>>>,
+    ) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let state = Arc::new(std::sync::Mutex::new(FixtureState {
@@ -831,6 +865,7 @@ pub(super) mod tests {
             version: 1,
             honor_ranges,
             write_delay,
+            content_disposition,
         }));
         let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
         let server_state = Arc::clone(&state);
@@ -870,13 +905,14 @@ pub(super) mod tests {
                         if_range: if_range_header,
                     });
 
-                    let (data, version, honor_ranges, write_delay) = {
+                    let (data, version, honor_ranges, write_delay, disposition) = {
                         let state = state.lock().unwrap();
                         (
                             Arc::clone(&state.data),
                             state.version,
                             state.honor_ranges,
                             state.write_delay,
+                            state.content_disposition.clone(),
                         )
                     };
                     let len = data.len() as u64;
@@ -928,8 +964,11 @@ pub(super) mod tests {
                     } else {
                         "accept-ranges: none\r\n"
                     };
+                    let disposition = disposition
+                        .map(|value| format!("content-disposition: {value}\r\n"))
+                        .unwrap_or_default();
                     let headers = format!(
-                        "HTTP/1.1 {status}\r\ncontent-length: {body_len}\r\netag: \"fixture-v{version}\"\r\nlast-modified: Wed, 01 Jan 2025 00:00:00 GMT\r\n{accept_ranges}{content_range}connection: close\r\n\r\n"
+                        "HTTP/1.1 {status}\r\ncontent-length: {body_len}\r\netag: \"fixture-v{version}\"\r\nlast-modified: Wed, 01 Jan 2025 00:00:00 GMT\r\n{accept_ranges}{content_range}{disposition}connection: close\r\n\r\n"
                     );
                     if socket.write_all(headers.as_bytes()).await.is_err() {
                         return;
