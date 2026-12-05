@@ -575,6 +575,9 @@ impl DownloadManager {
                 .or(default_speed_limit_bps),
         );
         download.checksum_sha256 = checksum_sha256;
+        if request.start_paused.unwrap_or(false) {
+            download.status = DownloadStatus::Paused;
+        }
 
         {
             let _guard = self.start_insert_lock.lock().await;

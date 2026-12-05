@@ -303,13 +303,16 @@ function recoveryActionText(download: Download, settings: AppSettings, scheduleB
       : "Failed — Retry starts the transfer again.";
   }
   if (download.status !== "queued") return null;
+  const start = settings.downloadScheduleStartMinute;
+  const end = settings.downloadScheduleEndMinute;
+  const window = start != null && end != null ? `${minuteClock(start)}–${minuteClock(end)}` : "the configured window";
   if (download.nextRetryAt && Date.parse(download.nextRetryAt) > Date.now()) {
-    return `Retry waiting until ${formatClockTime(download.nextRetryAt)} — Start next runs it now.`;
+    const retryAt = formatClockTime(download.nextRetryAt);
+    return scheduleBlocked
+      ? `Retry waiting until ${retryAt}; scheduled queue ${window} is also closed.`
+      : `Retry waiting until ${retryAt} — Start next runs it now.`;
   }
   if (scheduleBlocked) {
-    const start = settings.downloadScheduleStartMinute;
-    const end = settings.downloadScheduleEndMinute;
-    const window = start != null && end != null ? `${minuteClock(start)}–${minuteClock(end)}` : "the configured window";
     return `Waiting for scheduled queue ${window} — automatic starts are paused.`;
   }
   return "Waiting for a free download slot — Start next moves it forward.";
