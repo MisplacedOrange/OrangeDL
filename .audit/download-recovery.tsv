@@ -1,0 +1,3 @@
+ts	phase	decision	why	evidence	result
+2026-12-05T05:24:27Z	frame	created dedicated recovery branch and audit log	isolates reversible work and records decisions	branch devin/1796448267-download-recovery	open
+2026-12-05T05:31:14Z	baseline	recorded clean-main CI baseline before behavior changes	separates pre-existing failures from regression evidence	Node v20.20.2 npm ci+build pass; rustfmt pass; cargo check pass; app clippy pass; app tests 78 passed 5 ignored; bootstrapper clippy+tests 17 passed 1 ignored; npm audit 0 vulnerabilities	baseline green except cargo-audit still installing
