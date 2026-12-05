@@ -258,7 +258,7 @@ pub async fn list_downloads(pool: &SqlitePool) -> Result<Vec<Download>> {
     let rows = sqlx::query(
         r#"
         SELECT id, url, file_name, destination, temp_path, total_bytes, downloaded_bytes,
-               status, speed_bps, error, created_at, updated_at, queued_at, speed_limit_bps,
+               status, speed_bps, error, created_at, updated_at, queued_at, next_retry_at, speed_limit_bps,
                COALESCE(retry_count, 0) as retry_count,
                COALESCE(max_retries, 3) as max_retries,
                checksum_sha256, completed_at
@@ -276,7 +276,7 @@ pub async fn find_active_download_by_url(pool: &SqlitePool, url: &str) -> Result
     let row = sqlx::query(
         r#"
         SELECT id, url, file_name, destination, temp_path, total_bytes, downloaded_bytes,
-               status, speed_bps, error, created_at, updated_at, queued_at, speed_limit_bps,
+               status, speed_bps, error, created_at, updated_at, queued_at, next_retry_at, speed_limit_bps,
                COALESCE(retry_count, 0) as retry_count,
                COALESCE(max_retries, 3) as max_retries,
                checksum_sha256, completed_at
@@ -298,7 +298,7 @@ pub async fn get_download(pool: &SqlitePool, id: &str) -> Result<Option<Download
     let row = sqlx::query(
         r#"
         SELECT id, url, file_name, destination, temp_path, total_bytes, downloaded_bytes,
-               status, speed_bps, error, created_at, updated_at, queued_at, speed_limit_bps,
+               status, speed_bps, error, created_at, updated_at, queued_at, next_retry_at, speed_limit_bps,
                COALESCE(retry_count, 0) as retry_count,
                COALESCE(max_retries, 3) as max_retries,
                checksum_sha256, completed_at
@@ -327,7 +327,7 @@ pub async fn get_next_queued(pool: &SqlitePool, limit: u32) -> Result<Vec<Downlo
     let rows = sqlx::query(
         r#"
         SELECT id, url, file_name, destination, temp_path, total_bytes, downloaded_bytes,
-               status, speed_bps, error, created_at, updated_at, queued_at, speed_limit_bps,
+               status, speed_bps, error, created_at, updated_at, queued_at, next_retry_at, speed_limit_bps,
                COALESCE(retry_count, 0) as retry_count,
                COALESCE(max_retries, 3) as max_retries,
                checksum_sha256, completed_at
@@ -464,7 +464,8 @@ pub async fn prioritize_download(pool: &SqlitePool, id: &str) -> Result<Option<D
     sqlx::query(
         r#"
         UPDATE downloads
-        SET status = 'queued', queued_at = ?, updated_at = ?, error = NULL
+        SET status = 'queued', queued_at = ?, updated_at = ?, error = NULL, next_retry_at = NULL,
+            retry_count = CASE WHEN status = 'failed' THEN 0 ELSE retry_count END
         WHERE id = ? AND status IN ('queued', 'paused', 'failed')
         "#,
     )
@@ -500,7 +501,7 @@ pub async fn set_status(
             updated_at = ?
         WHERE id = ?
         RETURNING id, url, file_name, destination, temp_path, total_bytes, downloaded_bytes,
-                  status, speed_bps, error, created_at, updated_at, queued_at, speed_limit_bps,
+                  status, speed_bps, error, created_at, updated_at, queued_at, next_retry_at, speed_limit_bps,
                   COALESCE(retry_count, 0) as retry_count,
                   COALESCE(max_retries, 3) as max_retries,
                   checksum_sha256, completed_at
@@ -581,7 +582,7 @@ pub async fn cancel_download(pool: &SqlitePool, id: &str) -> Result<Option<Downl
             updated_at = ?
         WHERE id = ?
         RETURNING id, url, file_name, destination, temp_path, total_bytes, downloaded_bytes,
-                  status, speed_bps, error, created_at, updated_at, queued_at, speed_limit_bps,
+                  status, speed_bps, error, created_at, updated_at, queued_at, next_retry_at, speed_limit_bps,
                   COALESCE(retry_count, 0) as retry_count,
                   COALESCE(max_retries, 3) as max_retries,
                   checksum_sha256, completed_at
@@ -724,7 +725,7 @@ pub async fn update_download_speed_limit(
             updated_at = ?
         WHERE id = ?
         RETURNING id, url, file_name, destination, temp_path, total_bytes, downloaded_bytes,
-                  status, speed_bps, error, created_at, updated_at, queued_at, speed_limit_bps,
+                  status, speed_bps, error, created_at, updated_at, queued_at, next_retry_at, speed_limit_bps,
                   COALESCE(retry_count, 0) as retry_count,
                   COALESCE(max_retries, 3) as max_retries,
                   checksum_sha256, completed_at
@@ -924,7 +925,7 @@ pub async fn get_download_status(pool: &SqlitePool, id: &str) -> Result<Option<D
 
 pub async fn queue_download_if_resumable(pool: &SqlitePool, id: &str) -> Result<Option<Download>> {
     sqlx::query(
-        "UPDATE downloads SET status = 'queued', updated_at = ? WHERE id = ? AND status NOT IN ('completed', 'cancelled') RETURNING *",
+        "UPDATE downloads SET status = 'queued', error = NULL, next_retry_at = NULL, retry_count = CASE WHEN status = 'failed' THEN 0 ELSE retry_count END, updated_at = ? WHERE id = ? AND status IN ('paused', 'failed') RETURNING *",
     )
     .bind(now())
     .bind(id)
@@ -1316,7 +1317,7 @@ pub async fn update_download_destination(
         SET destination = ?, file_name = ?, updated_at = ?
         WHERE id = ?
         RETURNING id, url, file_name, destination, temp_path, total_bytes, downloaded_bytes,
-                  status, speed_bps, error, created_at, updated_at, queued_at, speed_limit_bps,
+                  status, speed_bps, error, created_at, updated_at, queued_at, next_retry_at, speed_limit_bps,
                   COALESCE(retry_count, 0) as retry_count,
                   COALESCE(max_retries, 3) as max_retries,
                   checksum_sha256, completed_at
@@ -1532,6 +1533,7 @@ fn download_from_row(row: SqliteRow) -> std::result::Result<Download, sqlx::Erro
         retry_count: row.try_get("retry_count")?,
         max_retries: row.try_get("max_retries")?,
         queued_at: row.try_get("queued_at")?,
+        next_retry_at: row.try_get("next_retry_at")?,
         checksum_sha256: row.try_get("checksum_sha256")?,
         completed_at: row.try_get("completed_at")?,
     }))
@@ -1769,6 +1771,89 @@ mod tests {
                 .first()
                 .map(|(id, _)| id.as_str()),
             Some("retry")
+        );
+    }
+
+    #[tokio::test]
+    async fn manual_retry_clears_backoff_and_resets_failed_retry_count() {
+        let pool = in_memory_pool().await;
+        let dl = crate::models::Download::new(
+            "manual".to_string(),
+            "https://example.com/manual.zip".to_string(),
+            "manual.zip".to_string(),
+            "/tmp/manual.zip".to_string(),
+            "/tmp/manual.zip.part".to_string(),
+            None,
+        );
+        insert_download(&pool, &dl).await.expect("insert");
+        set_status(
+            &pool,
+            "manual",
+            crate::models::DownloadStatus::Failed,
+            Some("server error"),
+        )
+        .await
+        .expect("mark failed");
+        schedule_download_retry(&pool, "manual", "2999-01-01T00:00:00Z", "retry later")
+            .await
+            .expect("schedule");
+        set_status(
+            &pool,
+            "manual",
+            crate::models::DownloadStatus::Failed,
+            Some("server error"),
+        )
+        .await
+        .expect("mark failed again");
+
+        let manual = queue_download_if_resumable(&pool, "manual")
+            .await
+            .expect("manual retry")
+            .expect("download exists");
+
+        assert_eq!(manual.status, crate::models::DownloadStatus::Queued);
+        assert_eq!(manual.retry_count, 0);
+        assert_eq!(manual.error, None);
+        assert_eq!(manual.next_retry_at, None);
+        assert_eq!(
+            get_next_queued_id_urls(&pool, 10)
+                .await
+                .expect("queued scan")
+                .first()
+                .map(|(id, _)| id.as_str()),
+            Some("manual")
+        );
+    }
+
+    #[tokio::test]
+    async fn prioritize_overrides_scheduled_retry_backoff() {
+        let pool = in_memory_pool().await;
+        let dl = crate::models::Download::new(
+            "priority".to_string(),
+            "https://example.com/priority.zip".to_string(),
+            "priority.zip".to_string(),
+            "/tmp/priority.zip".to_string(),
+            "/tmp/priority.zip.part".to_string(),
+            None,
+        );
+        insert_download(&pool, &dl).await.expect("insert");
+        schedule_download_retry(&pool, "priority", "2999-01-01T00:00:00Z", "retry later")
+            .await
+            .expect("schedule");
+
+        let priority = prioritize_download(&pool, "priority")
+            .await
+            .expect("prioritize")
+            .expect("download exists");
+
+        assert_eq!(priority.next_retry_at, None);
+        assert_eq!(
+            get_next_queued_id_urls(&pool, 10)
+                .await
+                .expect("queued scan")
+                .first()
+                .map(|(id, _)| id.as_str()),
+            Some("priority")
         );
     }
 

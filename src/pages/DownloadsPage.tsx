@@ -268,6 +268,53 @@ function parseImportDefinitions(text: string): StartDownloadRequest[] {
   return requests;
 }
 
+
+function minuteClock(minute: number): string {
+  const hours = Math.floor(minute / 60).toString().padStart(2, "0");
+  const minutes = (minute % 60).toString().padStart(2, "0");
+  return `${hours}:${minutes}`;
+}
+
+function outsideDownloadSchedule(settings: AppSettings): boolean {
+  if (!settings.downloadScheduleEnabled) return false;
+  const start = settings.downloadScheduleStartMinute;
+  const end = settings.downloadScheduleEndMinute;
+  if (start == null || end == null) return false;
+  const now = new Date();
+  const minute = now.getHours() * 60 + now.getMinutes();
+  const inside = start <= end ? minute >= start && minute < end : minute >= start || minute < end;
+  return !inside;
+}
+
+function formatClockTime(value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "later" : date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+function recoveryActionText(download: Download, settings: AppSettings, scheduleBlocked: boolean): string | null {
+  if (download.status === "paused") {
+    return download.downloadedBytes > 0
+      ? "Paused — partial file kept. Resume continues recovery."
+      : "Paused — Resume when ready.";
+  }
+  if (download.status === "failed") {
+    return download.downloadedBytes > 0
+      ? "Failed — Retry resumes usable partial data or safely restarts it."
+      : "Failed — Retry starts the transfer again.";
+  }
+  if (download.status !== "queued") return null;
+  if (download.nextRetryAt && Date.parse(download.nextRetryAt) > Date.now()) {
+    return `Retry waiting until ${formatClockTime(download.nextRetryAt)} — Start next runs it now.`;
+  }
+  if (scheduleBlocked) {
+    const start = settings.downloadScheduleStartMinute;
+    const end = settings.downloadScheduleEndMinute;
+    const window = start != null && end != null ? `${minuteClock(start)}–${minuteClock(end)}` : "the configured window";
+    return `Waiting for scheduled queue ${window} — automatic starts are paused.`;
+  }
+  return "Waiting for a free download slot — Start next moves it forward.";
+}
+
 // --- Component ---------------------------------------------------------------
 
 export function DownloadsPage({
@@ -462,6 +509,7 @@ export function DownloadsPage({
     return new Map(queued.map((download, index) => [download.id, index + 1]));
   }, [downloads]);
 
+  const scheduleBlocked = outsideDownloadSchedule(settings);
   const useVirtualRows = visibleDownloads.length >= 50;
   const rowGap = compact ? 2 : 8;
   const rowVirtualizer = useVirtualizer({
@@ -703,6 +751,9 @@ export function DownloadsPage({
         download={download}
         pinned={pinnedIds.has(download.id)}
         queuePosition={queuePositions.get(download.id)}
+        recoveryActionText={recoveryActionText(download, settings, scheduleBlocked)}
+        scheduleBlocked={scheduleBlocked}
+        onOpenScheduleSettings={onNavigateToSettings}
         expanded={expandedIds.has(download.id)}
         selected={selectedIds.has(download.id)}
         onToggleSelected={toggleSelected}
