@@ -410,7 +410,12 @@ impl DownloadManager {
             .store(settings.close_to_tray, Ordering::Relaxed);
         self.max_concurrent_downloads
             .store(settings.max_concurrent_downloads, Ordering::Relaxed);
-        database::reset_interrupted(&self.pool, settings.auto_resume_interrupted_downloads).await?;
+        database::reset_interrupted(
+            &self.pool,
+            settings.auto_resume_interrupted_downloads,
+            !settings.download_schedule_enabled,
+        )
+        .await?;
         database::cleanup_history(
             &self.pool,
             settings.history_retention_days,
@@ -2999,7 +3004,9 @@ mod tests {
     }
 
     async fn restart_download_once(pool: &SqlitePool, id: &str) -> Result<DownloadExit> {
-        database::reset_interrupted(pool, false).await.unwrap();
+        database::reset_interrupted(pool, false, true)
+            .await
+            .unwrap();
         let interrupted = database::get_download(pool, id).await.unwrap().unwrap();
         assert_eq!(interrupted.status, DownloadStatus::Paused);
         let queued = database::queue_download_if_resumable(pool, id)

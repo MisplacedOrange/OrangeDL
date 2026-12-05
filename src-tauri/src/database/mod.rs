@@ -212,11 +212,17 @@ where
     }
 }
 
-pub async fn reset_interrupted(pool: &SqlitePool, auto_resume: bool) -> Result<()> {
+pub async fn reset_interrupted(
+    pool: &SqlitePool,
+    auto_resume: bool,
+    pause_queued: bool,
+) -> Result<()> {
     let statement = if auto_resume {
         "UPDATE downloads SET status = 'queued', speed_bps = 0, updated_at = ? WHERE status = 'downloading'"
-    } else {
+    } else if pause_queued {
         "UPDATE downloads SET status = 'paused', speed_bps = 0, updated_at = ? WHERE status IN ('downloading', 'queued')"
+    } else {
+        "UPDATE downloads SET status = 'paused', speed_bps = 0, updated_at = ? WHERE status = 'downloading'"
     };
 
     sqlx::query(statement).bind(now()).execute(pool).await?;
@@ -1825,7 +1831,7 @@ mod tests {
             insert_download(&pool, &dl).await.expect("insert");
         }
 
-        reset_interrupted(&pool, false).await.expect("reset");
+        reset_interrupted(&pool, false, true).await.expect("reset");
 
         for id in ["interrupted", "waiting"] {
             assert_eq!(
@@ -1833,6 +1839,36 @@ mod tests {
                 Some(crate::models::DownloadStatus::Paused)
             );
         }
+    }
+
+    #[tokio::test]
+    async fn restart_without_auto_resume_keeps_scheduled_queue_rows_waiting() {
+        let pool = in_memory_pool().await;
+        for (id, status) in [("interrupted", "downloading"), ("waiting", "queued")] {
+            let mut dl = crate::models::Download::new(
+                id.to_string(),
+                format!("https://example.com/{id}.zip"),
+                format!("{id}.zip"),
+                format!("/tmp/{id}.zip"),
+                format!("/tmp/{id}.zip.part"),
+                None,
+            );
+            dl.status = status.parse().unwrap();
+            insert_download(&pool, &dl).await.expect("insert");
+        }
+
+        reset_interrupted(&pool, false, false).await.expect("reset");
+
+        assert_eq!(
+            get_download_status(&pool, "interrupted")
+                .await
+                .expect("status"),
+            Some(crate::models::DownloadStatus::Paused)
+        );
+        assert_eq!(
+            get_download_status(&pool, "waiting").await.expect("status"),
+            Some(crate::models::DownloadStatus::Queued)
+        );
     }
 
     #[tokio::test]
@@ -1901,7 +1937,7 @@ mod tests {
         schedule_download_retry(&pool, "bulk", "2999-01-01T00:00:00Z", "retry later")
             .await
             .expect("schedule");
-        reset_interrupted(&pool, false)
+        reset_interrupted(&pool, false, true)
             .await
             .expect("pause queued retry");
 
